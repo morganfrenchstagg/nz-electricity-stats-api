@@ -1515,6 +1515,22 @@
                 "fuel": "Geothermal",
                 "fuelCode": "GEO",
                 "commissioned": "2013-10-31T11:00:00.000Z"
+            },
+            {
+                "name": "Te Mihi Stage 2 Unit 1",
+                "unitCode": "THI5",
+                "node": "THI2202 THI5",
+                "capacity": 50.5,
+                "fuel": "Geothermal",
+                "fuelCode": "GEO"
+            },
+            {
+                "name": "Te Mihi Stage 2 Unit 2",
+                "unitCode": "THI6",
+                "node": "THI2202 THI6",
+                "capacity": 50.5,
+                "fuel": "Geothermal",
+                "fuelCode": "GEO"
             }
         ],
         "location": {
