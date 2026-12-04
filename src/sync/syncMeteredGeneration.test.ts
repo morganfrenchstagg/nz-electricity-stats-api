@@ -13,7 +13,13 @@ import {
   EMI_DATASETS_LISTING_URL,
   emiBlobListing,
 } from "../testing/fixtures";
-import { readDispatchDay } from "../stores/dispatchDays";
+import { readDispatchDay, saveMeteredDay } from "../stores/dispatchDays";
+
+// the days the sync saves as metered days
+vi.mock("../stores/dispatchDays", async (importOriginal) => {
+  const store = await importOriginal<typeof import("../stores/dispatchDays")>();
+  return { ...store, saveMeteredDay: vi.fn(store.saveMeteredDay) };
+});
 
 const FOLDERS: Record<MeteredDataset, string> = {
   Generation_MD: "Datasets/Wholesale/Generation/Generation_MD/",
@@ -173,6 +179,7 @@ describe("syncMeteredGeneration", () => {
       "aggregate-daily-2020-09",
       JSON.stringify({ data: [day("2020-09-10", 999), day("2020-09-11", 100)] }),
     );
+    vi.mocked(saveMeteredDay).mockClear();
     const requests = mockEmi([
       { month: "202009", days: ["2020-09-10", "2020-09-11"] },
       { month: "202010" },
@@ -187,6 +194,7 @@ describe("syncMeteredGeneration", () => {
     expect(await getAggregate("aggregate-monthly-2020")).toEqual({
       data: [dataPoint("2020-09-01", "2020-09-30", 340)],
     });
+    expect(vi.mocked(saveMeteredDay).mock.calls.map(([date]) => date)).toEqual(["2020-09-10"]);
     expect(await readDispatchDay("2020-09-10")).toMatchObject({ source: "meteredDay" });
   });
 

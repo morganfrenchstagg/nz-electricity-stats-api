@@ -8,11 +8,10 @@ import { getSubstations } from "../clients/substations";
 import { mapBySiteCode } from "../services/rtdMapping/mapBySiteCode";
 import { getGenerators } from "../clients/generators";
 import { mapByPointOfConnectionCode } from "../services/rtdMapping/mapByPointOfConnectionCode";
-import { todayInNz, toIsoDate } from "../mcp/dates";
 import { getOutageListFromCache } from "../clients/pocpApi";
 import { getServiceUnavailableResponse, ONE_DAY_IN_SECONDS } from "../utilities/utilities";
 import { RealTimeDispatch } from "../models/realTimeDispatch";
-import { getNZDateTime } from "../services/nzDateTime";
+import { getNZDateTime, todayInNz, toIsoDate } from "../services/nzDateTime";
 import { HvdcTimeseries } from "../models/hvdc";
 import { EM6_HVDC_DAY_PREFIX } from "../sync/syncHvdc";
 import { METERED_HVDC_DAY_PREFIX } from "../sync/syncHvdcHistory";
@@ -132,9 +131,11 @@ const DEFAULT_MAX_AGE = 30;
 // a past day's live dispatch only changes when EMI's file replaces it, which the hourly sync checks for
 const PAST_LIVE_DAY_MAX_AGE = 300;
 
-// until the interval after the latest one should be available, or <= 0 once it's due
-function secondsUntilNextInterval(latestTimestamp: string): number {
-  const nextDate = new Date(new Date(latestTimestamp).getTime() + 6 * 1000 * 60); // 6 minutes later (5 min + 1)
+// until the interval after the latest one should be available (a minute after it ends), or <= 0 once it's due
+function secondsUntilNextInterval(latestTimestamp: string, intervalMinutes: number): number {
+  const nextDate = new Date(
+    new Date(latestTimestamp).getTime() + (intervalMinutes + 1) * 1000 * 60,
+  );
   return (nextDate.getTime() - getNZDateTime().getTime()) / 1000;
 }
 
@@ -241,6 +242,9 @@ app.openapi(latestRoute, async (c) => {
   );
 });
 
+// e.g. 2026-10-14 or 20261014
+const DATE_FORMAT = /^\d{4}-?\d{2}-?\d{2}$/;
+
 // /v1/dispatch/:date's since is a time of day, as the date is already in the path, e.g. 21:55:00 or 21:55
 const TIME_OF_DAY_FORMAT = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 
@@ -277,6 +281,7 @@ const dayRoute = createRoute({
     params: z.object({
       date: z
         .string()
+        .regex(DATE_FORMAT, "Invalid date, expected an NZ day like 2026-10-14 or 20261014")
         .openapi({ description: "An NZ day, as YYYY-MM-DD or YYYYMMDD", example: "2026-10-14" }),
     }),
     query: timeOfDaySinceQuery,
@@ -306,7 +311,9 @@ const dayRoute = createRoute({
         })
         .openapi("DayDispatch"),
     ),
-    400: message("since isn't an NZ time of day like 21:55:00"),
+    400: message(
+      "The date isn't YYYY-MM-DD or YYYYMMDD, or since isn't an NZ time of day like 21:55:00",
+    ),
     404: message("No data for this date"),
   },
 });
@@ -338,7 +345,7 @@ function getMaxAge(day: DispatchDay, isToday: boolean): number {
   if (day.source !== "liveDay") {
     return ONE_DAY_IN_SECONDS;
   }
-  const seconds = secondsUntilNextInterval(day.latestInterval!);
+  const seconds = secondsUntilNextInterval(day.latestInterval!, day.intervalMinutes);
   return seconds > 0 ? seconds : isToday ? DEFAULT_MAX_AGE : PAST_LIVE_DAY_MAX_AGE;
 }
 

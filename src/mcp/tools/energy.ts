@@ -1,7 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { ApiClient, mapWithConcurrency, round, runTool, ToolInputError } from "../api";
-import { addDays, parseEnd, parseStart, todayInNz, monthsBetween } from "../dates";
+import { addDays, parseEnd, parseStart, monthsBetween } from "../dates";
+import { todayInNz } from "../../services/nzDateTime";
 import {
   DEMAND_GROUPS,
   DemandGroup,

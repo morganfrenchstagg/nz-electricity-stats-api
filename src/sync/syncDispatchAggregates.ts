@@ -2,7 +2,6 @@ import { env } from "cloudflare:workers";
 import { calculateDailyEnergy } from "../services/dispatchAggregation/dispatchAggregation";
 import {
   DISPATCH_AGGREGATES_START,
-  getSyncedThrough,
   listEmiDailyFiles,
   pruneLiveDays,
   readEmiDailyFile,
@@ -54,29 +53,27 @@ export async function syncDispatchAggregates() {
   if (aggregatedThrough) {
     await pruneLiveDays(aggregatedThrough);
   }
-  console.log("Finished syncing dispatch aggregates");
 }
 
 // aggregates the EMI daily files the aggregates don't have yet, and the ones queued for re-aggregation. returns the
 // aggregated-through day
 async function aggregateEmiDailyFiles(): Promise<string | null> {
-  const [lastAggregatedDate, syncedThrough, datesToReaggregate] = await Promise.all([
+  const [lastAggregatedDate, datesToReaggregate] = await Promise.all([
     env.dispatch_kv.get(LATEST_AGGREGATED_DATE_KEY),
-    getSyncedThrough(),
     getDatesToReaggregate(),
   ]);
-  console.log(
-    `Aggregating any EMI daily files after: ${lastAggregatedDate}, up to: ${syncedThrough?.date}, plus ${datesToReaggregate.length} day(s) to recalculate`,
-  );
 
   // only aggregate files the daily sync has finished with, so that if it's re-syncing older files (e.g. after resetting
   // the synced-through day) the aggregates don't get ahead of it and use stale files
-  if (!syncedThrough) {
+  const listed = await listEmiDailyFiles(lastAggregatedDate, MAX_DAYS_PER_RUN);
+  if (!listed) {
     console.log("Daily dispatch hasn't been synced yet, skipping");
     return lastAggregatedDate;
   }
-
-  const newDates = await listEmiDailyFiles(lastAggregatedDate, MAX_DAYS_PER_RUN);
+  console.log(
+    `Aggregating any EMI daily files after: ${lastAggregatedDate}, up to: ${listed.syncedThrough}, plus ${datesToReaggregate.length} day(s) to recalculate`,
+  );
+  const newDates = listed.dates;
 
   // earlier days come from metered generation instead
   const dates = [...new Set([...datesToReaggregate, ...newDates])]
@@ -131,6 +128,7 @@ async function aggregateEmiDailyFiles(): Promise<string | null> {
     }
   }
 
+  console.log("Finished syncing dispatch aggregates");
   return latestAggregatedDate;
 }
 

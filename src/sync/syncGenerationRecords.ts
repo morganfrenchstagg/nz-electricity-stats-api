@@ -11,8 +11,8 @@ import {
   getGenerationByNode,
   mergeRecords,
 } from "../services/generationRecords/generationRecords";
-import { getSyncedThrough, listEmiDailyFiles, readEmiDailyFile } from "../stores/dispatchDays";
-import { toIsoDate } from "../mcp/dates";
+import { listEmiDailyFiles, readEmiDailyFile } from "../stores/dispatchDays";
+import { toIsoDate } from "../services/nzDateTime";
 
 // the records from the daily dispatch files, and the ones the live dispatch has set since. they're kept apart so
 // the two jobs never overwrite each other's records
@@ -33,24 +33,21 @@ const CHECKPOINT_EVERY_DAYS = 30;
 export async function syncGenerationRecords() {
   console.log("Syncing generation records");
 
-  const [historical, syncedThrough] = await Promise.all([
-    getHistoricalRecords(),
-    getSyncedThrough(),
-  ]);
-  console.log(
-    `Finding generation records in EMI daily files after: ${historical?.syncedTo}, up to: ${syncedThrough?.date}`,
-  );
+  const historical = await getHistoricalRecords();
 
   // only read files the daily sync has finished with (see listEmiDailyFiles)
-  if (!syncedThrough) {
-    console.log("Daily dispatch hasn't been synced yet, skipping");
-    return;
-  }
-
-  const dates = await listEmiDailyFiles(
+  const listed = await listEmiDailyFiles(
     historical ? toIsoDate(historical.syncedTo) : null,
     MAX_DAYS_PER_RUN,
   );
+  if (!listed) {
+    console.log("Daily dispatch hasn't been synced yet, skipping");
+    return;
+  }
+  console.log(
+    `Finding generation records in EMI daily files after: ${historical?.syncedTo}, up to: ${listed.syncedThrough}`,
+  );
+  const { dates } = listed;
 
   if (dates.length === 0) {
     console.log("No new EMI daily files to read");

@@ -24,7 +24,8 @@ import { HVDC_AGGREGATE_PREFIX } from "../services/hvdc/hvdc";
 import { ONE_DAY_IN_SECONDS } from "../utilities/utilities";
 import { edgeCache } from "../utilities/edgeCache";
 import { readLiveDay } from "../stores/dispatchDays";
-import { addDays, todayInNz } from "../mcp/dates";
+import { addDays } from "../mcp/dates";
+import { todayInNz } from "../services/nzDateTime";
 import { createApi, json, message } from "../openapi";
 import { nodeList, nzDate, timeseriesRow } from "./schemas";
 

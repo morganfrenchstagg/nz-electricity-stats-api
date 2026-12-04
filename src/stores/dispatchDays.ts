@@ -10,7 +10,7 @@ import {
   liveTailCovers,
   toLiveTail,
 } from "../services/timeseries/timeseries";
-import { todayInNz, toIsoDate } from "../mcp/dates";
+import { todayInNz, toIsoDate } from "../services/nzDateTime";
 
 /**
  * How each dispatch day is stored, in the dispatch bucket: EMI daily files, metered days, live days and the live tail,
@@ -209,12 +209,16 @@ function toTimeseries(
   return { series, data, pricing };
 }
 
-// the days of the EMI daily files stored after a day (or every one), oldest first and at most limit of them. never past
-// the synced-through day, as the daily sync can be about to replace the files after it (e.g. while it re-syncs them)
-export async function listEmiDailyFiles(after: string | null, limit: number): Promise<string[]> {
+// the days of the EMI daily files stored after a day (or every one), oldest first and at most limit of them, with the
+// synced-through day they stop at. never past it, as the daily sync can be about to replace the files after it (e.g.
+// while it re-syncs them). null before the daily dispatch has been synced
+export async function listEmiDailyFiles(
+  after: string | null,
+  limit: number,
+): Promise<{ dates: string[]; syncedThrough: string } | null> {
   const syncedThrough = await getSyncedThrough();
   if (!syncedThrough) {
-    return [];
+    return null;
   }
 
   const listing = await env.dispatch.list({
@@ -222,11 +226,12 @@ export async function listEmiDailyFiles(after: string | null, limit: number): Pr
     startAfter: after ? emiDailyFileKey(after) : undefined,
     limit,
   });
-  return listing.objects
+  const dates = listing.objects
     .map((object) => object.key.slice(EMI_DAILY_FILE_PREFIX.length))
     .filter((date) => /^\d{8}$/.test(date))
     .map(toIsoDate)
     .filter((date) => date <= syncedThrough.date);
+  return { dates, syncedThrough: syncedThrough.date };
 }
 
 // an EMI daily file's records as EMI published them, or null if it isn't stored. unlike readDispatchDay, the repeated
@@ -251,8 +256,16 @@ export async function getSyncedThrough(): Promise<{ date: string; updatedAt?: nu
 // deletes the published live days up to the aggregated-through day, as the dispatch aggregates use a live day until its
 // EMI daily file has been aggregated
 export async function pruneLiveDays(aggregatedThrough: string) {
-  const listing = await env.dispatch.list({ prefix: LIVE_DAY_PREFIX });
-  for (const { key } of listing.objects) {
+  // every live day is listed before any is deleted, so the deletes don't move the listing's pages
+  const keys: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const listing = await env.dispatch.list({ prefix: LIVE_DAY_PREFIX, cursor });
+    keys.push(...listing.objects.map(({ key }) => key));
+    cursor = listing.truncated ? listing.cursor : undefined;
+  } while (cursor);
+
+  for (const key of keys) {
     const keyDate = key.slice(LIVE_DAY_PREFIX.length);
     // the live tail is stored alongside the live days
     if (!/^\d{8}$/.test(keyDate) || toIsoDate(keyDate) > aggregatedThrough) {

@@ -279,6 +279,15 @@ describe("dispatch days", () => {
         expect(day?.timeseries.data.map(([time]) => time)).toEqual(times);
       });
 
+      it("reads the whole live day when there's no live tail", async () => {
+        await saveLiveDay(today);
+        await env.dispatch.delete("live-dispatch-tail");
+
+        const day = await readDispatchDay("2026-10-14", "21:55:00");
+
+        expect(day?.timeseries.data).toEqual([["2026-10-14T22:00:00", 50, -20]]);
+      });
+
       it("reads the whole live day when the live tail is another day's", async () => {
         await saveLiveDay(today);
         // yesterday's interval after today's, so the tail is yesterday's
@@ -328,8 +337,11 @@ describe("dispatch days", () => {
     it("are listed after a day, oldest first and at most limit of them", async () => {
       await markSyncedThrough("2026-10-08");
 
-      expect(await listEmiDailyFiles("2026-10-05", 2)).toEqual(["2026-10-06", "2026-10-07"]);
-      expect(await listEmiDailyFiles(null, 10)).toEqual([
+      expect(await listEmiDailyFiles("2026-10-05", 2)).toEqual({
+        dates: ["2026-10-06", "2026-10-07"],
+        syncedThrough: "2026-10-08",
+      });
+      expect((await listEmiDailyFiles(null, 10))?.dates).toEqual([
         "2026-10-05",
         "2026-10-06",
         "2026-10-07",
@@ -340,11 +352,14 @@ describe("dispatch days", () => {
     it("are never listed past the synced-through day", async () => {
       await markSyncedThrough("2026-10-06");
 
-      expect(await listEmiDailyFiles(null, 10)).toEqual(["2026-10-05", "2026-10-06"]);
+      expect(await listEmiDailyFiles(null, 10)).toEqual({
+        dates: ["2026-10-05", "2026-10-06"],
+        syncedThrough: "2026-10-06",
+      });
     });
 
     it("aren't listed before the daily dispatch has been synced", async () => {
-      expect(await listEmiDailyFiles(null, 10)).toEqual([]);
+      expect(await listEmiDailyFiles(null, 10)).toBeNull();
     });
 
     it("are read as EMI published them", async () => {
@@ -400,6 +415,22 @@ describe("dispatch days", () => {
       expect(await readLiveDay("2026-10-12")).toBeNull();
       // the 13th is kept until it's been aggregated, as the aggregates use its live day until then
       expect(await readLiveDay("2026-10-13")).not.toBeNull();
+      expect(await readLiveDay("2026-10-14")).not.toBeNull();
+    });
+
+    it("deletes them from every page of the listing", async () => {
+      await saveEmiDailyFile("2026-10-12", emiDailyFile("2026-10-12"));
+      await saveEmiDailyFile("2026-10-13", emiDailyFile("2026-10-13"));
+      // a page for each object
+      const list = env.dispatch.list.bind(env.dispatch);
+      vi.spyOn(env.dispatch, "list").mockImplementation((options) =>
+        list({ ...options, limit: 1 }),
+      );
+
+      await pruneLiveDays("2026-10-13");
+
+      expect(await readLiveDay("2026-10-12")).toBeNull();
+      expect(await readLiveDay("2026-10-13")).toBeNull();
       expect(await readLiveDay("2026-10-14")).not.toBeNull();
     });
 

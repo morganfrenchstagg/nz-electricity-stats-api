@@ -159,6 +159,10 @@ describe("documented responses", () => {
     );
   });
 
+  it("/v1/dispatch/{date} with an invalid date", async () => {
+    await expectDocumentedResponse("/v1/dispatch/2026-10", "/v1/dispatch/{date}", 400);
+  });
+
   it("/v1/dispatch/{date} with no data", async () => {
     await expectDocumentedResponse("/v1/dispatch/2026-10-12", "/v1/dispatch/{date}", 404);
   });

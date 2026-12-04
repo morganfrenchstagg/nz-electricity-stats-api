@@ -18,7 +18,8 @@ import {
 } from "../nodes";
 import { DEFAULT_TOP, topSchema, unitFilterShape } from "../schemas";
 import { toTable } from "../table";
-import { addDays, todayInNz } from "../dates";
+import { addDays } from "../dates";
+import { todayInNz } from "../../services/nzDateTime";
 
 export type Outages = Record<
   string,

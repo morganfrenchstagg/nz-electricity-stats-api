@@ -393,6 +393,21 @@ describe("dispatch api", () => {
       });
     });
 
+    it.each(["20261012abc", "2026-10", "2026-1-12", "recent", "2026-10-12T00:00"])(
+      "returns 400 for the date %s, without reading anything",
+      async (date) => {
+        const get = vi.spyOn(env.dispatch, "get");
+
+        const { response, json } = await getJson(`/v1/dispatch/${encodeURIComponent(date)}`);
+
+        expect(response.status).toBe(400);
+        expect(json).toEqual({
+          message: "Invalid date, expected an NZ day like 2026-10-14 or 20261014",
+        });
+        expect(get).not.toHaveBeenCalled();
+      },
+    );
+
     it("returns 404 for a day that hasn't been synced", async () => {
       const { response, json } = await getJson("/v1/dispatch/2026-10-13");
 
