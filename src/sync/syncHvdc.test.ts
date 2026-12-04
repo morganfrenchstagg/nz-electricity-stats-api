@@ -6,10 +6,6 @@ import { mockFetch } from "../testing/fetchMock";
 import { em6Hvdc, EM6_HVDC_URL, HVDC_TIMESERIES } from "../testing/fixtures";
 import { Em6HvdcResponse } from "../models/hvdc";
 
-async function getStoredHvdc() {
-  return await (await env.dispatch.get("hvdc"))?.json();
-}
-
 async function getStoredDay(date: string) {
   return await (await env.dispatch.get("hvdc-em6-" + date))?.json();
 }
@@ -33,7 +29,7 @@ function em6Response(halfHours: [string, number][]): Em6HvdcResponse {
   };
 }
 
-const cachedHvdc = {
+const storedDay = {
   series: HVDC_TIMESERIES.series,
   data: [["2026-10-28T19:30:00", 700, 0, 1200, -640]],
 };
@@ -45,16 +41,19 @@ describe("syncHvdc", () => {
     await syncHvdc();
 
     expect(requests).toHaveLength(1);
-    expect(await getStoredHvdc()).toEqual(HVDC_TIMESERIES);
+    expect(await getStoredDay("20261028")).toEqual(HVDC_TIMESERIES);
   });
 
-  it("replaces the HVDC it stored before", async () => {
-    await env.dispatch.put("hvdc", JSON.stringify(cachedHvdc));
+  it("replaces the half hours it stored before at the same times", async () => {
+    await env.dispatch.put(
+      "hvdc-em6-20261028",
+      JSON.stringify({ ...HVDC_TIMESERIES, data: [["2026-10-28T20:00:00", 1, 1, 1, -1]] }),
+    );
     mockFetch({ [EM6_HVDC_URL]: () => Response.json(em6Hvdc()) });
 
     await syncHvdc();
 
-    expect(await getStoredHvdc()).toEqual(HVDC_TIMESERIES);
+    expect(await getStoredDay("20261028")).toEqual(HVDC_TIMESERIES);
   });
 
   it("keeps each day's half hours as em6's window moves past them", async () => {
@@ -78,45 +77,6 @@ describe("syncHvdc", () => {
         ["2026-10-28T20:00:00", 675, 0, 1200, -648],
         ["2026-10-28T20:30:00", 640, 0, 1200, -650],
         ["2026-10-28T21:00:00", 600, 0, 1200, -650],
-      ],
-    });
-  });
-
-  it("stores the same last 3 days as the dispatch, from each day's half hours", async () => {
-    await env.dispatch.put(
-      "hvdc-em6-20261024",
-      JSON.stringify({
-        series: HVDC_TIMESERIES.series,
-        data: [["2026-10-24T20:00:00", 500, 0, 1200, -650]],
-      }),
-    );
-    await env.dispatch.put(
-      "hvdc-em6-20261025",
-      JSON.stringify({
-        series: HVDC_TIMESERIES.series,
-        data: [
-          ["2026-10-25T20:30:00", 510, 0, 1200, -650],
-          ["2026-10-25T21:00:00", 520, 0, 1200, -650],
-        ],
-      }),
-    );
-    await env.dispatch.put(
-      "hvdc-em6-20261027",
-      JSON.stringify({
-        series: HVDC_TIMESERIES.series,
-        data: [["2026-10-27T08:00:00", 530, 0, 1200, -650]],
-      }),
-    );
-    mockFetch({ [EM6_HVDC_URL]: () => Response.json(em6Hvdc()) });
-
-    await syncHvdc();
-
-    expect(await getStoredHvdc()).toEqual({
-      series: HVDC_TIMESERIES.series,
-      data: [
-        ["2026-10-25T21:00:00", 520, 0, 1200, -650],
-        ["2026-10-27T08:00:00", 530, 0, 1200, -650],
-        ...HVDC_TIMESERIES.data,
       ],
     });
   });
@@ -152,10 +112,10 @@ describe("syncHvdc", () => {
     await syncHvdc();
 
     expect(put).not.toHaveBeenCalled();
-    expect(await getStoredHvdc()).toEqual(HVDC_TIMESERIES);
+    expect(await getStoredDay("20261028")).toEqual(HVDC_TIMESERIES);
   });
 
-  it("only rewrites the days em6 has added to, and the recent HVDC", async () => {
+  it("only rewrites the days em6 has added to", async () => {
     mockFetch({
       [EM6_HVDC_URL]: () =>
         Response.json(
@@ -180,7 +140,7 @@ describe("syncHvdc", () => {
     });
     await syncHvdc();
 
-    expect(put.mock.calls.map(([key]) => key)).toEqual(["hvdc-em6-20261028", "hvdc"]);
+    expect(put.mock.calls.map(([key]) => key)).toEqual(["hvdc-em6-20261028"]);
   });
 
   it.each([
@@ -199,13 +159,13 @@ describe("syncHvdc", () => {
         throw new TypeError("fetch failed");
       },
     ],
-  ])("keeps the cached HVDC, without throwing, when %s", async (_, respond) => {
-    await env.dispatch.put("hvdc", JSON.stringify(cachedHvdc));
+  ])("keeps the stored HVDC, without throwing, when %s", async (_, respond) => {
+    await env.dispatch.put("hvdc-em6-20261028", JSON.stringify(storedDay));
     mockFetch({ [EM6_HVDC_URL]: respond });
 
     await expect(syncHvdc()).resolves.toBeUndefined();
 
-    expect(await getStoredHvdc()).toEqual(cachedHvdc);
-    expect((await env.dispatch.list({ prefix: "hvdc-em6-" })).objects).toEqual([]);
+    expect(await getStoredDay("20261028")).toEqual(storedDay);
+    expect((await env.dispatch.list({ prefix: "hvdc-em6-" })).objects).toHaveLength(1);
   });
 });

@@ -37,7 +37,7 @@ export const ATTRIBUTION = {
     {
       // nor does em6
       data: "HVDC flows and transfer limits",
-      endpoints: ["/v1/dispatch/recent", "/v1/dispatch/:date", "/v1/dispatch/aggregates"],
+      endpoints: ["/v1/dispatch/:date", "/v1/dispatch/aggregates"],
       source: { name: "em6", url: "https://www.em6.co.nz" },
       credit: "HVDC flows and transfer limits from em6",
     },

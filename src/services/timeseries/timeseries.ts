@@ -1,20 +1,14 @@
 import { RealTimeDispatch } from "../../models/realTimeDispatch";
 import { LiveTail, Timeseries } from "../../models/timeseries";
 
-// the recent endpoint's last few days of dispatch, which the HVDC returned with it covers too (see toRecentHvdc)
-export const TIMESERIES_DAYS = 3;
-
-export const RECENT_INTERVALS = (60 / 5) * 24 * TIMESERIES_DAYS;
-
 // how many of a day's latest intervals the live tail keeps: an hour of them, enough for clients that are up to date
 // (or a few intervals behind) to be answered from it rather than the whole day
 export const LIVE_TAIL_INTERVALS = 12;
 
-// adds the dispatch's interval to the timeseries, keeping only the last maxRows rows (all of them by default)
+// adds the dispatch's interval to a day's timeseries
 export function generateTimeseries(
   existingTimeseries: Timeseries,
   rtdData: RealTimeDispatch[],
-  maxRows = Infinity,
 ): Timeseries {
   if (
     rtdData.length === 0 ||
@@ -44,18 +38,11 @@ export function generateTimeseries(
     pricingRow[column] = item.DollarsPerMegawattHour;
   }
 
-  // the last maxRows, including the new row
-  const start = Math.max(existingTimeseries.data.length - (maxRows - 1), 0);
   const width = series.length + 1;
-  const data = existingTimeseries.data
-    .slice(start)
-    .map((existingRow: any[]) => padRow(existingRow, width));
-  // timeseries from before prices were added don't have them, so they're 0
-  const pricing = existingTimeseries.data
-    .slice(start)
-    .map((existingRow: any[], index: number) =>
-      padRow(existingTimeseries.pricing?.[start + index] ?? [existingRow[0]], width),
-    );
+  const data = existingTimeseries.data.map((existingRow: any[]) => padRow(existingRow, width));
+  const pricing = existingTimeseries.pricing.map((existingRow: any[]) =>
+    padRow(existingRow, width),
+  );
 
   data.push(row);
   pricing.push(pricingRow);
@@ -80,16 +67,6 @@ export function filterTimeseriesSince(timeseries: Timeseries, since: string): Ti
     series: timeseries.series,
     data: timeseries.data.filter((row: any[]) => row[0] > since),
     pricing: timeseries.pricing.filter((row: any[]) => row[0] > since),
-  };
-}
-
-// the rows on an NZ date (e.g. 2026-10-14), with all of the timeseries' nodes
-export function filterTimeseriesOnDate(timeseries: Timeseries, date: string): Timeseries {
-  const onDate = (rows: any[]) => rows.filter((row) => (row[0] as string).startsWith(date));
-  return {
-    series: timeseries.series,
-    data: onDate(timeseries.data),
-    pricing: onDate(timeseries.pricing ?? []),
   };
 }
 

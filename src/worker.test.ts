@@ -87,7 +87,7 @@ describe("routes", () => {
     expect(creditFor("/v1/outages")).toBe(
       "Outages from Transpower's Planned Outage Coordination Process (POCP)",
     );
-    expect(creditFor("/v1/dispatch/recent")).toBe("HVDC flows and transfer limits from em6");
+    expect(creditFor("/v1/dispatch/:date")).toBe("HVDC flows and transfer limits from em6");
     expect(response.headers.get("Cache-Control")).toBe("max-age=86400");
   });
 

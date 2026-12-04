@@ -1,11 +1,7 @@
 import { env } from "cloudflare:workers";
 import { RealTimeDispatch } from "../models/realTimeDispatch";
 import { LiveTail, Timeseries } from "../models/timeseries";
-import {
-  filterTimeseriesOnDate,
-  generateTimeseries,
-  toLiveTail,
-} from "../services/timeseries/timeseries";
+import { generateTimeseries, toLiveTail } from "../services/timeseries/timeseries";
 import { LATEST_AGGREGATED_DATE_KEY } from "./syncDispatchAggregates";
 
 // each NZ day's intervals from the live dispatch (e.g. live-dispatch-20261014), until EMI's daily file for it replaces
@@ -33,45 +29,14 @@ export async function readLiveTail(): Promise<LiveTail | null> {
   return file ? ((await file.json()) as LiveTail) : null;
 }
 
-// adds the dispatch's interval to its day's (null when it's the day's first), and makes the tail from it
-export async function saveLiveInterval(rtdData: RealTimeDispatch[], day: Timeseries | null) {
+// adds the dispatch's interval to its day's file, starting the file if it's the day's first, and makes the tail from it
+export async function saveLiveInterval(rtdData: RealTimeDispatch[]) {
   const date = rtdData[0].FiveMinuteIntervalDatetime.slice(0, 10);
+  const day = await readLiveDay(date);
   const updated = generateTimeseries(day ?? { series: [], data: [], pricing: [] }, rtdData);
   // the day first, so the tail is never ahead of it
   await env.dispatch.put(getLiveDayKey(date), JSON.stringify(updated));
   await env.dispatch.put(LIVE_TAIL_KEY, JSON.stringify(toLiveTail(updated, date)));
-}
-
-// only needed until /v1/dispatch/recent and its 3-day timeseries are removed. the live days were only kept in the 3-day
-// timeseries before, so when a day's file is started, the timeseries' other days that EMI hasn't published and that
-// don't have a file yet get one (e.g. yesterday, on the first sync after deploying). returns the timeseries' rows on the
-// date itself, to start its file from
-export async function seedLiveDaysFromLegacy(
-  legacy: Timeseries,
-  date: string,
-): Promise<Timeseries | null> {
-  const dates = [...new Set(legacy.data.map((row: any[]) => (row[0] as string).slice(0, 10)))];
-
-  await Promise.all(
-    dates
-      .filter((other) => other !== date)
-      .map(async (other) => {
-        const [published, live] = await Promise.all([
-          env.dispatch.head(`dispatch-${other.replace(/-/g, "")}`),
-          env.dispatch.head(getLiveDayKey(other)),
-        ]);
-        if (!published && !live) {
-          console.log(`Seeding the live dispatch for ${other} from the 3-day timeseries`);
-          await env.dispatch.put(
-            getLiveDayKey(other),
-            JSON.stringify(filterTimeseriesOnDate(legacy, other)),
-          );
-        }
-      }),
-  );
-
-  const day = filterTimeseriesOnDate(legacy, date);
-  return day.data.length > 0 ? day : null;
 }
 
 // deletes the live days that EMI's file has replaced, once they've been aggregated from it (the aggregates use the
