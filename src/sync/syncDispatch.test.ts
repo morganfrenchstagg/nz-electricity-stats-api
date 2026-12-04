@@ -7,6 +7,8 @@ import { mockFetch } from "../testing/fetchMock";
 import { EMI_RTD_URL, outage, POCP_OUTAGES_URL, rtd } from "../testing/fixtures";
 import { RealTimeDispatch } from "../models/realTimeDispatch";
 import { PocpOutage } from "../models/pocpOutage";
+import { readLiveDay } from "../stores/dispatchDays";
+import { saveLiveDay } from "../testing/dispatchDays";
 
 const latestDispatch = [rtd("ATI2201 ATI0", 50, 0, 120.5), rtd("ALB0331", 0, 20, 130)];
 
@@ -21,10 +23,6 @@ function mockApis({
     [POCP_OUTAGES_URL]: () => Response.json({ items: outages }, { status: outagesStatus }),
     [env.SLACK_WEBHOOK_URL as string]: () => new Response("ok"),
   });
-}
-
-async function getJson(bucket: R2Bucket, key: string) {
-  return await (await bucket.get(key))?.json();
 }
 
 describe("syncDispatch", () => {
@@ -55,87 +53,29 @@ describe("syncDispatch", () => {
       metadata: { updatedAt: Date.now() },
     });
     expect(JSON.parse((await env.dispatch_kv.get("latestDispatch"))!)).toEqual(latestDispatch);
-    expect(await getJson(env.dispatch, "live-dispatch-20261014")).toEqual({
+    expect(await readLiveDay("2026-10-14")).toEqual({
       series: ["ATI2201 ATI0", "ALB0331"],
       data: [["2026-10-14T22:00:00", 50, -20]],
       pricing: [["2026-10-14T22:00:00", 120.5, 130]],
     });
   });
 
-  describe("each day's live dispatch", () => {
+  it("starts a new live day for each day, leaving the day before's as it was", async () => {
     const yesterday = {
       series: ["ATI2201 ATI0", "ALB0331"],
       data: [["2026-10-13T23:55:00", 40, -15]],
       pricing: [["2026-10-13T23:55:00", 100, 105]],
     };
+    await saveLiveDay(yesterday);
+    mockApis();
 
-    it("adds the interval to its day's file, and keeps the day's latest intervals as the tail", async () => {
-      await env.dispatch.put(
-        "live-dispatch-20261014",
-        JSON.stringify({
-          series: ["ALB0331"],
-          data: [["2026-10-14T21:55:00", -18]],
-          pricing: [["2026-10-14T21:55:00", 115]],
-        }),
-      );
-      mockApis();
+    await syncDispatch();
 
-      await syncDispatch();
-
-      // the day's nodes keep their columns, with new ones added after them
-      const day = {
-        series: ["ALB0331", "ATI2201 ATI0"],
-        data: [
-          ["2026-10-14T21:55:00", -18, 0],
-          ["2026-10-14T22:00:00", -20, 50],
-        ],
-        pricing: [
-          ["2026-10-14T21:55:00", 115, 0],
-          ["2026-10-14T22:00:00", 130, 120.5],
-        ],
-      };
-      expect(await getJson(env.dispatch, "live-dispatch-20261014")).toEqual(day);
-      expect(await getJson(env.dispatch, "live-dispatch-tail")).toEqual({
-        date: "2026-10-14",
-        ...day,
-      });
-    });
-
-    it("starts a new file for each day, leaving the day before's as it was", async () => {
-      await env.dispatch.put("live-dispatch-20261013", JSON.stringify(yesterday));
-      mockApis();
-
-      await syncDispatch();
-
-      expect(await getJson(env.dispatch, "live-dispatch-20261013")).toEqual(yesterday);
-      expect(await getJson(env.dispatch, "live-dispatch-20261014")).toEqual({
-        series: ["ATI2201 ATI0", "ALB0331"],
-        data: [["2026-10-14T22:00:00", 50, -20]],
-        pricing: [["2026-10-14T22:00:00", 120.5, 130]],
-      });
-    });
-
-    it("keeps only the day's last 12 intervals in the tail", async () => {
-      const times = Array.from(
-        { length: 20 },
-        (_, i) => `2026-10-14T20:${String(i * 3).padStart(2, "0")}:00`,
-      );
-      await env.dispatch.put(
-        "live-dispatch-20261014",
-        JSON.stringify({
-          series: ["ATI2201 ATI0", "ALB0331"],
-          data: times.map((time) => [time, 50, -20]),
-          pricing: times.map((time) => [time, 120, 130]),
-        }),
-      );
-      mockApis();
-
-      await syncDispatch();
-
-      const tail = (await getJson(env.dispatch, "live-dispatch-tail")) as { data: any[][] };
-      expect(tail.data).toHaveLength(12);
-      expect(tail.data.at(-1)![0]).toBe("2026-10-14T22:00:00");
-      expect(tail.data[0][0]).toBe(times[9]);
+    expect(await readLiveDay("2026-10-13")).toEqual(yesterday);
+    expect(await readLiveDay("2026-10-14")).toEqual({
+      series: ["ATI2201 ATI0", "ALB0331"],
+      data: [["2026-10-14T22:00:00", 50, -20]],
+      pricing: [["2026-10-14T22:00:00", 120.5, 130]],
     });
   });
 
@@ -146,7 +86,7 @@ describe("syncDispatch", () => {
 
     await syncDispatch();
 
-    expect(await env.dispatch.get("live-dispatch-20261014")).toBeNull();
+    expect(await readLiveDay("2026-10-14")).toBeNull();
     expect(await env.dispatch_kv.get("latestDispatch")).toBeNull();
   });
 
@@ -189,7 +129,7 @@ describe("syncDispatch", () => {
     await syncDispatch();
 
     expect(await env.dispatch_kv.get("latestDispatchTime")).toBeNull();
-    expect(await env.dispatch.get("live-dispatch-20261014")).toBeNull();
+    expect(await readLiveDay("2026-10-14")).toBeNull();
     expect(JSON.parse((await env.dispatch_kv.get("latestOutages"))!)).toHaveProperty(
       "ATI2201 ATI0",
     );

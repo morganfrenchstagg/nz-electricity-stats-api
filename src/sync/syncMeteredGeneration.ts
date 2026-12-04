@@ -2,13 +2,10 @@ import { env } from "cloudflare:workers";
 import { listEmiDatasetBlobs } from "../clients/emiDatasets";
 import { sendSlackMessage } from "../clients/slack";
 import { csvToJson } from "../services/csvToJson/csvToJson";
-import {
-  DISPATCH_AGGREGATES_START,
-  getMonthBounds,
-} from "../services/dispatchAggregation/dispatchAggregation";
+import { getMonthBounds } from "../services/dispatchAggregation/dispatchAggregation";
+import { DISPATCH_AGGREGATES_START, saveMeteredDay } from "../stores/dispatchDays";
 import {
   calculateMeteredGeneration,
-  METERED_DAY_PREFIX,
   METERED_GENERATION_CODES,
   MeteredDataset,
   MeteredFile,
@@ -75,7 +72,7 @@ const LAST_MONTH = DISPATCH_AGGREGATES_START.slice(0, 7).replace("-", "");
 /**
  * Aggregates EMI's metered generation (the Generation_MD dataset, from August 1997) and load (the grid export and import
  * data) for the days before the daily dispatch files begin, so the daily, weekly, monthly and annual aggregates go back
- * to 1997, and stores each of those days by trading period (see METERED_DAY_PREFIX). Each generator's generation is
+ * to 1997, and stores each of those days by trading period as a metered day. Each generator's generation is
  * attributed to a unit in generators.json using meteredGenerationCodes.json, which also fills in generators
  * Generation_MD is missing for part of their history from EMI's embedded generation, grid import and unit-level
  * generation data. Each point of connection's load is its own node, as in the dispatch data (see
@@ -145,14 +142,7 @@ export async function syncMeteredGeneration(
     );
 
     const dates = [...days.keys()].filter((date) => date < DISPATCH_AGGREGATES_START).sort();
-    await Promise.all(
-      dates.map((date) =>
-        env.dispatch.put(
-          METERED_DAY_PREFIX + date.replace(/-/g, ""),
-          JSON.stringify(days.get(date)!.periods),
-        ),
-      ),
-    );
+    await Promise.all(dates.map((date) => saveMeteredDay(date, days.get(date)!.periods)));
 
     for (const date of dates) {
       await store.upsert("daily", date.slice(0, 7), {

@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { requestWorker } from "../testing/requestWorker";
 import { outage } from "../testing/fixtures";
+import { saveLiveDay } from "../testing/dispatchDays";
+import { saveEmiDailyFile } from "../stores/dispatchDays";
 import { DispatchAggregate } from "../models/dispatchAggregate";
 import { ApiClient } from "./api";
 import { parseNzTime } from "./dates";
@@ -306,7 +308,7 @@ describe("get_energy", () => {
 
 describe("get_prices", () => {
   beforeEach(async () => {
-    await store(env.dispatch, "dispatch-20261012", DISPATCH_DAY);
+    await saveEmiDailyFile("2026-10-12", DISPATCH_DAY);
   });
 
   it("returns a day's prices by half hour at the reference nodes, from the nearest nodes the day has", async () => {
@@ -343,7 +345,7 @@ describe("get_prices", () => {
   });
 
   it("takes the days EMI hasn't published from the live dispatch", async () => {
-    await store(env.dispatch, "live-dispatch-20261014", {
+    await saveLiveDay({
       series: ["OTA2201", "BEN2201"],
       data: [
         ["2026-10-14T00:00:00", -500, 0],
@@ -395,7 +397,7 @@ describe("get_prices", () => {
 
 describe("get_day_profile", () => {
   beforeEach(async () => {
-    await store(env.dispatch, "dispatch-20261012", DISPATCH_DAY);
+    await saveEmiDailyFile("2026-10-12", DISPATCH_DAY);
     await store(env.dispatch, "hvdc-metered-20261012", {
       series: ["northFlow", "southFlow"],
       data: [
@@ -447,7 +449,7 @@ describe("get_day_profile", () => {
   });
 
   it("keeps 5-minute rows on a day missing its 00:05 interval", async () => {
-    await store(env.dispatch, "dispatch-20261013", {
+    await saveEmiDailyFile("2026-10-13", {
       "2026-10-13T00:00:00": [record("ATI2201 ATI0", 60, 0, 100)],
       "2026-10-13T00:10:00": [record("ATI2201 ATI0", 80, 0, 100)],
       "2026-10-13T00:15:00": [record("ATI2201 ATI0", 70, 0, 100)],
@@ -473,7 +475,7 @@ describe("get_day_profile", () => {
   });
 
   it("counts a live day's energy to the end of its latest interval, however many are missing", async () => {
-    await store(env.dispatch, "live-dispatch-20261014", {
+    await saveLiveDay({
       series: ["ATI2201 ATI0"],
       data: [
         ["2026-10-14T00:00:00", 100],
@@ -508,7 +510,7 @@ describe("get_day_profile", () => {
 describe("get_current_state", () => {
   beforeEach(async () => {
     const row = (time: string, ...values: number[]) => [time, ...values];
-    await store(env.dispatch, "live-dispatch-20261014", {
+    await saveLiveDay({
       series: ["ATI2201 ATI0", "HLY2201 HLY5", "HLY2201 HLY91", "OTA2201", "BEN2201", "MAN2201"],
       data: [
         row("2026-10-14T21:55:00", 60, 0, -40, -500, 0, 0),
@@ -564,7 +566,7 @@ describe("get_current_state", () => {
   it("takes the latest interval from yesterday's just after midnight, before today has any", async () => {
     // 00:02 on 15 October in NZ
     vi.setSystemTime(new Date("2026-10-14T11:02:00Z"));
-    await store(env.dispatch, "live-dispatch-20261014", {
+    await saveLiveDay({
       series: ["HLY2201 HLY5", "OTA2201"],
       data: [
         ["2026-10-14T23:50:00", 280, -420],
@@ -594,7 +596,7 @@ describe("get_current_state", () => {
   it("takes the HVDC from yesterday's when em6 hasn't published any of today's yet", async () => {
     // 00:07 on 15 October in NZ
     vi.setSystemTime(new Date("2026-10-14T11:07:00Z"));
-    await store(env.dispatch, "live-dispatch-20261015", {
+    await saveLiveDay({
       series: ["HLY2201 HLY5", "OTA2201"],
       data: [["2026-10-15T00:00:00", 250, -400]],
       pricing: [["2026-10-15T00:00:00", 90, 90]],

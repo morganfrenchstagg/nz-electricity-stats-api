@@ -1,5 +1,5 @@
 export type EmiDailyFile = {
-  date: string; // YYYYMMDD
+  date: string; // e.g. 2026-10-08
   url: string;
   lastModified: number; // epoch ms, when EMI last published the file
 };

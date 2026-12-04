@@ -1,7 +1,7 @@
 import { ApiClient } from "./api";
 import { getAllSubstations, isUnitNode, normaliseName } from "./nodes";
 import { HvdcTimeseries } from "../models/hvdc";
-import { DISPATCH_AGGREGATES_START } from "../services/dispatchAggregation/dispatchAggregation";
+import { DISPATCH_AGGREGATES_START } from "../stores/dispatchDays";
 
 export type DispatchDay = {
   series: string[];

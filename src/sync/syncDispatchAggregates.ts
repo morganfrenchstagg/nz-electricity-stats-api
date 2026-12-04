@@ -1,9 +1,12 @@
 import { env } from "cloudflare:workers";
-import { HistoricalDispatchRecord } from "../models/historicalDispatchRecord";
+import { calculateDailyEnergy } from "../services/dispatchAggregation/dispatchAggregation";
 import {
-  calculateDailyEnergy,
   DISPATCH_AGGREGATES_START,
-} from "../services/dispatchAggregation/dispatchAggregation";
+  getSyncedThrough,
+  listEmiDailyFiles,
+  pruneLiveDays,
+  readEmiDailyFile,
+} from "../stores/dispatchDays";
 import {
   AggregateStore,
   recalculateMonth,
@@ -22,17 +25,17 @@ const DATES_TO_REAGGREGATE_KEY = "dispatchDatesToReaggregate";
 // caps how much work a single run does, so a backfill is spread over several runs (~50ms of CPU per day)
 const MAX_DAYS_PER_RUN = 400;
 
-// called by the daily sync when it rewrites daily files (e.g. EMI republished them), so any of those days
-// that have already been aggregated are recalculated on the next run. dates are in the format 20261008
+// called by the daily sync when it rewrites EMI daily files (e.g. EMI republished them), so any of those days that have
+// already been aggregated are recalculated on the next run
 export async function queueForReaggregation(dates: string[]) {
   const lastAggregatedDate = await env.dispatch_kv.get(LATEST_AGGREGATED_DATE_KEY);
   if (!lastAggregatedDate) {
     return;
   }
 
-  const alreadyAggregated = dates
-    .map(toIsoDate)
-    .filter((date) => DISPATCH_AGGREGATES_START <= date && date <= lastAggregatedDate);
+  const alreadyAggregated = dates.filter(
+    (date) => DISPATCH_AGGREGATES_START <= date && date <= lastAggregatedDate,
+  );
   if (alreadyAggregated.length === 0) {
     return;
   }
@@ -46,33 +49,34 @@ export async function queueForReaggregation(dates: string[]) {
 
 export async function syncDispatchAggregates() {
   console.log("Syncing dispatch aggregates");
+  const aggregatedThrough = await aggregateEmiDailyFiles();
+  // the aggregates use a live day until its EMI daily file has been aggregated
+  if (aggregatedThrough) {
+    await pruneLiveDays(aggregatedThrough);
+  }
+  console.log("Finished syncing dispatch aggregates");
+}
 
-  const [lastAggregatedDate, lastDailySyncDate, datesToReaggregate] = await Promise.all([
+// aggregates the EMI daily files the aggregates don't have yet, and the ones queued for re-aggregation. returns the
+// aggregated-through day
+async function aggregateEmiDailyFiles(): Promise<string | null> {
+  const [lastAggregatedDate, syncedThrough, datesToReaggregate] = await Promise.all([
     env.dispatch_kv.get(LATEST_AGGREGATED_DATE_KEY),
-    env.dispatch_kv.get("latestDailySyncDate"),
+    getSyncedThrough(),
     getDatesToReaggregate(),
   ]);
   console.log(
-    `Aggregating any daily dispatch files after: ${lastAggregatedDate}, up to: ${lastDailySyncDate}, plus ${datesToReaggregate.length} day(s) to recalculate`,
+    `Aggregating any EMI daily files after: ${lastAggregatedDate}, up to: ${syncedThrough?.date}, plus ${datesToReaggregate.length} day(s) to recalculate`,
   );
 
-  // only aggregate files the daily sync has finished with, so that if it's re-syncing older files
-  // (e.g. after resetting latestDailySyncDate) the aggregates don't get ahead of it and use stale files
-  if (!lastDailySyncDate) {
+  // only aggregate files the daily sync has finished with, so that if it's re-syncing older files (e.g. after resetting
+  // the synced-through day) the aggregates don't get ahead of it and use stale files
+  if (!syncedThrough) {
     console.log("Daily dispatch hasn't been synced yet, skipping");
-    return;
+    return lastAggregatedDate;
   }
 
-  const listing = await env.dispatch.list({
-    prefix: "dispatch-",
-    startAfter: lastAggregatedDate ? "dispatch-" + lastAggregatedDate.replace(/-/g, "") : undefined,
-    limit: MAX_DAYS_PER_RUN,
-  });
-
-  const newDates = listing.objects
-    .map((object) => object.key.replace("dispatch-", ""))
-    .filter((date) => /^\d{8}$/.test(date) && date <= lastDailySyncDate)
-    .map(toIsoDate);
+  const newDates = await listEmiDailyFiles(lastAggregatedDate, MAX_DAYS_PER_RUN);
 
   // earlier days come from metered generation instead
   const dates = [...new Set([...datesToReaggregate, ...newDates])]
@@ -81,8 +85,8 @@ export async function syncDispatchAggregates() {
     .slice(0, MAX_DAYS_PER_RUN);
 
   if (dates.length === 0) {
-    console.log("No new daily dispatch files to aggregate");
-    return;
+    console.log("No new EMI daily files to aggregate");
+    return lastAggregatedDate;
   }
 
   // process (and checkpoint) a month at a time, so a failed run doesn't lose all of its progress
@@ -100,12 +104,11 @@ export async function syncDispatchAggregates() {
     console.log(`Aggregating ${monthDates.length} day(s) in ${month}`);
 
     for (const date of monthDates) {
-      const file = await env.dispatch.get("dispatch-" + date.replace(/-/g, ""));
-      if (!file) {
-        console.warn("Daily dispatch file disappeared: " + date);
+      const intervals = await readEmiDailyFile(date);
+      if (!intervals) {
+        console.warn("EMI daily file disappeared: " + date);
         continue;
       }
-      const intervals = (await file.json()) as Record<string, HistoricalDispatchRecord[]>;
       await store.upsert("daily", month, calculateDailyEnergy(date, intervals));
     }
 
@@ -128,15 +131,10 @@ export async function syncDispatchAggregates() {
     }
   }
 
-  console.log("Finished syncing dispatch aggregates");
+  return latestAggregatedDate;
 }
 
 async function getDatesToReaggregate(): Promise<string[]> {
   const queued = await env.dispatch_kv.get(DATES_TO_REAGGREGATE_KEY);
   return queued ? (JSON.parse(queued) as string[]) : [];
-}
-
-// 20261008 => 2026-10-08
-function toIsoDate(date: string): string {
-  return `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6, 8)}`;
 }

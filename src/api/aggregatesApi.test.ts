@@ -4,6 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { requestWorker } from "../testing/requestWorker";
 import { clearEdgeCache } from "../testing/cloudflareWorkers";
 import { DispatchAggregate } from "../models/dispatchAggregate";
+import { readLiveDay } from "../stores/dispatchDays";
+import { saveLiveDay } from "../testing/dispatchDays";
+
+// the live days read, which are about a MB each, so they're only read when they could have days for the period
+vi.mock("../stores/dispatchDays", async (importOriginal) => {
+  const store = await importOriginal<typeof import("../stores/dispatchDays")>();
+  return { ...store, readLiveDay: vi.fn(store.readLiveDay) };
+});
 
 const aggregate = (...froms: string[]): DispatchAggregate => ({
   data: froms.map((from) => ({
@@ -175,15 +183,9 @@ describe("aggregates api", () => {
   });
 
   describe("days that haven't been aggregated yet", () => {
-    // the live dispatch's net MW for each node at each interval, in a file for each day
+    // the live dispatch's net MW for each node at each interval
     async function storeLiveDispatch(data: (string | number)[][]) {
-      const days = Map.groupBy(data, (row) => (row[0] as string).slice(0, 10));
-      for (const [date, rows] of days) {
-        await env.dispatch.put(
-          `live-dispatch-${date.replace(/-/g, "")}`,
-          JSON.stringify({ series: ["ATI2201 ATI0", "HLY2201 HLY1"], data: rows, pricing: [] }),
-        );
-      }
+      await saveLiveDay({ series: ["ATI2201 ATI0", "HLY2201 HLY1"], data });
     }
 
     beforeEach(async () => {
@@ -296,18 +298,18 @@ describe("aggregates api", () => {
     it("don't include days after today", async () => {
       await storeLiveDispatch([["2026-10-25T00:00:00", 100, 0]]);
       await env.dispatch_kv.put("latestAggregatedDispatchDate", "2026-10-23");
-      const get = vi.spyOn(env.dispatch, "get");
+      vi.mocked(readLiveDay).mockClear();
 
       const { json } = await getJson("/v1/dispatch/aggregates/2026/10?nodes=ATI2201");
 
       expect(json.data).toEqual([["2026-10-24", 1200]]);
-      expect(get).not.toHaveBeenCalledWith("live-dispatch-20261025");
+      expect(readLiveDay).not.toHaveBeenCalledWith("2026-10-25");
     });
 
     // a day of the live dispatch is about a MB, so it's only read when it could have days for the period
     it("aren't read for months that have ended, or for the weekly, monthly and annual totals", async () => {
       await env.dispatch_kv.put("latestAggregatedDispatchDate", "2026-10-22");
-      const get = vi.spyOn(env.dispatch, "get");
+      vi.mocked(readLiveDay).mockClear();
 
       for (const [path, key] of [
         ["/v1/dispatch/aggregates/2026/9", "aggregate-daily-2026-09"],
@@ -318,9 +320,7 @@ describe("aggregates api", () => {
         await storeAggregate(key, aggregate("2026-01-01"));
         expect((await getJson(path)).json.data).toEqual([["2026-01-01", 1200, 2399.5, 9000]]);
       }
-      expect(get.mock.calls.filter(([key]) => String(key).startsWith("live-dispatch-"))).toEqual(
-        [],
-      );
+      expect(readLiveDay).not.toHaveBeenCalled();
     });
   });
 
@@ -397,7 +397,7 @@ describe("aggregates api", () => {
     });
 
     it("doesn't read the live dispatch for months that have been aggregated while their HVDC is still from em6", async () => {
-      const get = vi.spyOn(env.dispatch, "get");
+      vi.mocked(readLiveDay).mockClear();
 
       await getCacheControl(
         "/v1/dispatch/aggregates/2026/9",
@@ -407,7 +407,7 @@ describe("aggregates api", () => {
         "2026-08-31",
       );
 
-      expect(get).not.toHaveBeenCalledWith(expect.stringMatching(/^live-dispatch-/));
+      expect(readLiveDay).not.toHaveBeenCalled();
     });
 
     it("caches periods that are still receiving data until a day after the last update", async () => {

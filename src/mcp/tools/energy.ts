@@ -12,11 +12,8 @@ import {
 import { Grouped, groupNodes, validateGroupBy } from "../grouping";
 import { DEFAULT_TOP, topSchema, unitFilterShape } from "../schemas";
 import { GroupedRow, toTable } from "../table";
-import {
-  DISPATCH_AGGREGATES_START,
-  getIsoWeek,
-  getMonthBounds,
-} from "../../services/dispatchAggregation/dispatchAggregation";
+import { getIsoWeek, getMonthBounds } from "../../services/dispatchAggregation/dispatchAggregation";
+import { DISPATCH_AGGREGATES_START } from "../../stores/dispatchDays";
 
 type Resolution = "annual" | "monthly" | "weekly" | "daily";
 type Metric = "generation" | "demand" | "hvdc";

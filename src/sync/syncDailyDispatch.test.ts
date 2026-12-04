@@ -7,80 +7,25 @@ import {
   downloadedDates,
   EMI_DATASETS_FILES_URL,
   EMI_DATASETS_LISTING_URL,
+  EMI_DISPATCH_FOLDER as FOLDER,
+  EMI_DISPATCH_HEADER as HEADER,
   emiBlobListing,
-  ListedBlob,
+  emiDispatchBlobName as blobName,
+  emiDispatchRow as row,
+  mockEmiDispatchFiles as mockEmi,
 } from "../testing/fixtures";
-
-const FOLDER = "Datasets/Wholesale/DispatchAndPricing/NodalPricesAndVolumes/";
-const HEADER =
-  "TradingDate,TradingPeriod,IntervalDateTime,PointOfConnectionCode,UnitCode,DollarsPerMegawattHour,LoadMegawatts,InitialMegawatts,GenerationMegawatts";
-
-type DailyFile = {
-  date: string; // YYYYMMDD
-  rows?: string[];
-  lastModified?: string;
-  status?: number;
-};
-
-const blobName = (date: string) =>
-  `${FOLDER}${date.slice(0, 4)}/${date}_DispatchNodalPricesAndVolumes.csv`;
-
-// interval is e.g. 2026-10-12T00:05. initial is the MW at the start of the interval, generation what it was dispatched to
-const row = (
-  interval: string,
-  pointOfConnection: string,
-  unit: string,
-  price: number,
-  load: number,
-  initial: number,
-  generation = initial,
-) =>
-  `${interval.slice(0, 10)},1,${interval}:00.000+13:00,${pointOfConnection},${unit},${price},${load},${initial},${generation}`;
-
-function mockEmi(
-  files: DailyFile[],
-  { otherBlobs = [] as ListedBlob[], onDownload = () => {} } = {},
-) {
-  return mockFetch({
-    [EMI_DATASETS_LISTING_URL]: (request) =>
-      emiBlobListing(
-        [
-          ...files.map((file) => ({ name: blobName(file.date), lastModified: file.lastModified })),
-          ...otherBlobs,
-        ].filter((blob) => blob.name.startsWith(new URL(request.url).searchParams.get("prefix")!)),
-      ),
-    [EMI_DATASETS_FILES_URL]: (request) => {
-      onDownload();
-      const file = files.find(
-        (file) => request.url === EMI_DATASETS_FILES_URL + blobName(file.date),
-      )!;
-      if (file.status) {
-        return new Response("", { status: file.status });
-      }
-      const rows = file.rows ?? [
-        row(
-          `${file.date.slice(0, 4)}-${file.date.slice(4, 6)}-${file.date.slice(6)}T00:00`,
-          "ATI2201",
-          "ATI0",
-          100,
-          0,
-          50,
-        ),
-      ];
-      return streamedResponse([HEADER, ...rows].join("\r\n") + "\r\n");
-    },
-  });
-}
+import {
+  getSyncedThrough,
+  markSyncedThrough,
+  readEmiDailyFile,
+  saveEmiDailyFile,
+} from "../stores/dispatchDays";
 
 // the folders listed, e.g. 2026/ for .../NodalPricesAndVolumes/2026/
 const listedFolders = (requests: Request[]) =>
   requests
     .filter((request) => request.url.startsWith(EMI_DATASETS_LISTING_URL))
     .map((request) => new URL(request.url).searchParams.get("prefix")!.slice(FOLDER.length));
-
-async function getJson(key: string) {
-  return await (await env.dispatch.get(key))?.json();
-}
 
 describe("syncDailyDispatch", () => {
   beforeEach(() => {
@@ -107,19 +52,16 @@ describe("syncDailyDispatch", () => {
     await syncDailyDispatch();
 
     expect(downloadedDates(requests)).toEqual(["20261011", "20261012"]);
-    expect(await getJson("dispatch-20261012")).toEqual({
+    expect(await readEmiDailyFile("2026-10-12")).toEqual({
       "2026-10-12T00:00:00": [
         { p: "ATI2201 ATI0", l: 0, g: 50, c: 120.5, m: true },
         { p: "ALB0331", l: 20, g: 0, c: 130 },
       ],
       "2026-10-12T00:05:00": [{ p: "ATI2201 ATI0", l: 0, g: 52, c: 118, m: true }],
     });
-    expect(await env.dispatch.get("dispatch-20261011")).not.toBeNull();
+    expect(await readEmiDailyFile("2026-10-11")).not.toBeNull();
     // records when it last got new data, for the stale data check
-    expect(await env.dispatch_kv.getWithMetadata("latestDailySyncDate")).toEqual({
-      value: "20261012",
-      metadata: { updatedAt: Date.now() },
-    });
+    expect(await getSyncedThrough()).toEqual({ date: "2026-10-12", updatedAt: Date.now() });
   });
 
   it("uses each unit's initial MW as its generation, noting whether it matches what it was dispatched to", async () => {
@@ -142,7 +84,7 @@ describe("syncDailyDispatch", () => {
 
     await syncDailyDispatch();
 
-    expect(await getJson("dispatch-20261012")).toEqual({
+    expect(await readEmiDailyFile("2026-10-12")).toEqual({
       "2026-10-12T00:00:00": [
         { p: "ATI2201 ATI0", l: 0, g: 15.829, c: 100, m: false },
         { p: "BEN2202 BEN0", l: 0, g: 67.4, c: 100, m: false },
@@ -155,8 +97,8 @@ describe("syncDailyDispatch", () => {
   });
 
   it("only downloads files published since the last sync", async () => {
-    await env.dispatch.put("dispatch-20261011", "{}");
-    await env.dispatch_kv.put("latestDailySyncDate", "20261011");
+    await saveEmiDailyFile("2026-10-11", {});
+    await markSyncedThrough("2026-10-11");
     const requests = mockEmi([
       { date: "20261011", lastModified: "Mon, 12 Oct 2026 01:00:00 GMT" },
       { date: "20261012", lastModified: "Tue, 13 Oct 2026 01:00:00 GMT" },
@@ -165,25 +107,25 @@ describe("syncDailyDispatch", () => {
     await syncDailyDispatch();
 
     expect(downloadedDates(requests)).toEqual(["20261012"]);
-    expect(await env.dispatch_kv.get("latestDailySyncDate")).toBe("20261012");
+    expect((await getSyncedThrough())?.date).toBe("2026-10-12");
   });
 
   it("does nothing when there are no new files", async () => {
-    await env.dispatch.put("dispatch-20261012", "{}");
-    await env.dispatch_kv.put("latestDailySyncDate", "20261012");
+    await saveEmiDailyFile("2026-10-12", {});
+    await markSyncedThrough("2026-10-12");
     const requests = mockEmi([{ date: "20261012", lastModified: "Tue, 13 Oct 2026 01:00:00 GMT" }]);
 
     await syncDailyDispatch();
 
     expect(downloadedDates(requests)).toEqual([]);
-    expect(await getJson("dispatch-20261012")).toEqual({});
+    expect(await readEmiDailyFile("2026-10-12")).toEqual({});
   });
 
   it("re-downloads files EMI has republished, queueing them for re-aggregation without moving the checkpoint backwards", async () => {
     vi.setSystemTime(new Date("2026-10-13T00:00:00Z"));
-    await env.dispatch.put("dispatch-20261011", "{}");
-    await env.dispatch.put("dispatch-20261012", "{}");
-    await env.dispatch_kv.put("latestDailySyncDate", "20261012");
+    await saveEmiDailyFile("2026-10-11", {});
+    await saveEmiDailyFile("2026-10-12", {});
+    await markSyncedThrough("2026-10-12");
     await env.dispatch_kv.put("latestAggregatedDispatchDate", "2026-10-12");
     vi.setSystemTime(new Date("2026-10-14T02:00:00Z"));
 
@@ -195,8 +137,8 @@ describe("syncDailyDispatch", () => {
     await syncDailyDispatch();
 
     expect(downloadedDates(requests)).toEqual(["20261011"]);
-    expect(await getJson("dispatch-20261011")).toHaveProperty("2026-10-11T00:00:00");
-    expect(await env.dispatch_kv.get("latestDailySyncDate")).toBe("20261012");
+    expect(await readEmiDailyFile("2026-10-11")).toHaveProperty("2026-10-11T00:00:00");
+    expect((await getSyncedThrough())?.date).toBe("2026-10-12");
     expect(await env.dispatch_kv.get("dispatchDatesToReaggregate")).toBe(
       JSON.stringify(["2026-10-11"]),
     );
@@ -207,15 +149,14 @@ describe("syncDailyDispatch", () => {
     async function storeFiles(dates: string[]) {
       vi.setSystemTime(new Date("2026-10-13T00:00:00Z"));
       for (const date of dates) {
-        await env.dispatch.put("dispatch-" + date, "{}");
+        await saveEmiDailyFile(date, {});
       }
-      await env.dispatch_kv.put("latestDailySyncDate", dates.at(-1)!);
+      await markSyncedThrough(dates.at(-1)!);
     }
 
     it("only checks the last two weeks' files each hour, from the current year's folder", async () => {
-      await storeFiles(["20260901", "20260929", "20261011"]);
+      await storeFiles(["2026-09-01", "2026-09-29", "2026-10-11"]);
       vi.setSystemTime(new Date("2026-10-14T02:00:00Z"));
-      const list = vi.spyOn(env.dispatch, "list");
       const requests = mockEmi([
         { date: "20250901", lastModified: "Wed, 14 Oct 2026 01:00:00 GMT" },
         { date: "20260901", lastModified: "Wed, 14 Oct 2026 01:00:00 GMT" },
@@ -227,15 +168,12 @@ describe("syncDailyDispatch", () => {
       await syncDailyDispatch();
 
       expect(listedFolders(requests)).toEqual(["2026/"]);
-      expect(list.mock.calls.map(([options]) => options?.startAfter)).toEqual([
-        "dispatch-20260929",
-      ]);
-      // 30 September is missing, so it's downloaded again too
+      // 1 September was republished too, but it's older than two weeks. 30 September is missing, so it's downloaded again too
       expect(downloadedDates(requests)).toEqual(["20260930", "20261011"]);
     });
 
     it("checks every file once a day", async () => {
-      await storeFiles(["20260901", "20261011"]);
+      await storeFiles(["2026-09-01", "2026-10-11"]);
       vi.setSystemTime(new Date("2026-10-14T12:02:00Z"));
       const requests = mockEmi([
         { date: "20260901", lastModified: "Wed, 14 Oct 2026 01:00:00 GMT" },
@@ -249,7 +187,7 @@ describe("syncDailyDispatch", () => {
     });
 
     it("lists the previous year's folder too while the last two weeks span the new year", async () => {
-      await env.dispatch_kv.put("latestDailySyncDate", "20270103");
+      await markSyncedThrough("2027-01-03");
       vi.setSystemTime(new Date("2027-01-05T02:00:00Z"));
       const requests = mockEmi([{ date: "20261225" }, { date: "20270104" }]);
 
@@ -260,7 +198,7 @@ describe("syncDailyDispatch", () => {
     });
 
     it("lists every year since the last sync when it's further behind", async () => {
-      await env.dispatch_kv.put("latestDailySyncDate", "20250601");
+      await markSyncedThrough("2025-06-01");
       const requests = mockEmi([{ date: "20250601" }, { date: "20250602" }, { date: "20261012" }]);
 
       await syncDailyDispatch();
@@ -310,13 +248,13 @@ describe("syncDailyDispatch", () => {
 
     // the rest of the batch of 3 is finished before stopping
     expect(downloadedDates(requests)).toEqual(["20261008", "20261009", "20261010"]);
-    expect(await env.dispatch.get("dispatch-20261011")).toBeNull();
-    expect(await env.dispatch_kv.get("latestDailySyncDate")).toBe("20261010");
+    expect(await readEmiDailyFile("2026-10-11")).toBeNull();
+    expect((await getSyncedThrough())?.date).toBe("2026-10-10");
 
     await syncDailyDispatch();
 
     expect(downloadedDates(requests)).toEqual(dates);
-    expect(await env.dispatch_kv.get("latestDailySyncDate")).toBe("20261012");
+    expect((await getSyncedThrough())?.date).toBe("2026-10-12");
   });
 
   it("doesn't move the checkpoint past a file that failed to download", async () => {
@@ -324,6 +262,6 @@ describe("syncDailyDispatch", () => {
 
     await expect(syncDailyDispatch()).rejects.toThrow("Failed to download");
 
-    expect(await env.dispatch_kv.get("latestDailySyncDate")).toBeNull();
+    expect(await getSyncedThrough()).toBeNull();
   });
 });

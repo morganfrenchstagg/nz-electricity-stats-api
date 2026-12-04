@@ -2,7 +2,6 @@ import { env } from "cloudflare:workers";
 import { getGenerators } from "../clients/generators";
 import { sendSlackMessage } from "../clients/slack";
 import { GenerationRecord, HistoricalGenerationRecords } from "../models/generationRecord";
-import { HistoricalDispatchRecord } from "../models/historicalDispatchRecord";
 import { RealTimeDispatch } from "../models/realTimeDispatch";
 import {
   areRecordsUpToDate,
@@ -12,6 +11,8 @@ import {
   getGenerationByNode,
   mergeRecords,
 } from "../services/generationRecords/generationRecords";
+import { getSyncedThrough, listEmiDailyFiles, readEmiDailyFile } from "../stores/dispatchDays";
+import { toIsoDate } from "../mcp/dates";
 
 // the records from the daily dispatch files, and the ones the live dispatch has set since. they're kept apart so
 // the two jobs never overwrite each other's records
@@ -32,48 +33,43 @@ const CHECKPOINT_EVERY_DAYS = 30;
 export async function syncGenerationRecords() {
   console.log("Syncing generation records");
 
-  const [historical, lastDailySyncDate] = await Promise.all([
+  const [historical, syncedThrough] = await Promise.all([
     getHistoricalRecords(),
-    env.dispatch_kv.get("latestDailySyncDate"),
+    getSyncedThrough(),
   ]);
   console.log(
-    `Finding generation records in daily dispatch files after: ${historical?.syncedTo}, up to: ${lastDailySyncDate}`,
+    `Finding generation records in EMI daily files after: ${historical?.syncedTo}, up to: ${syncedThrough?.date}`,
   );
 
-  // only read files the daily sync has finished with (see syncDispatchAggregates)
-  if (!lastDailySyncDate) {
+  // only read files the daily sync has finished with (see listEmiDailyFiles)
+  if (!syncedThrough) {
     console.log("Daily dispatch hasn't been synced yet, skipping");
     return;
   }
 
-  const listing = await env.dispatch.list({
-    prefix: "dispatch-",
-    startAfter: historical ? "dispatch-" + historical.syncedTo : undefined,
-    limit: MAX_DAYS_PER_RUN,
-  });
-
-  const dates = listing.objects
-    .map((object) => object.key.replace("dispatch-", ""))
-    .filter((date) => /^\d{8}$/.test(date) && date <= lastDailySyncDate);
+  const dates = await listEmiDailyFiles(
+    historical ? toIsoDate(historical.syncedTo) : null,
+    MAX_DAYS_PER_RUN,
+  );
 
   if (dates.length === 0) {
-    console.log("No new daily dispatch files to read");
+    console.log("No new EMI daily files to read");
     return;
   }
 
   let records = historical?.records ?? {};
 
   for (const [index, date] of dates.entries()) {
-    const file = await env.dispatch.get("dispatch-" + date);
-    if (file) {
-      const intervals = (await file.json()) as Record<string, HistoricalDispatchRecord[]>;
+    const intervals = await readEmiDailyFile(date);
+    if (intervals) {
       records = mergeRecords(records, findDailyRecords(intervals));
     } else {
-      console.warn("Daily dispatch file disappeared: " + date);
+      console.warn("EMI daily file disappeared: " + date);
     }
 
     if ((index + 1) % CHECKPOINT_EVERY_DAYS === 0 || index === dates.length - 1) {
-      const updated: HistoricalGenerationRecords = { syncedTo: date, records };
+      // stored as YYYYMMDD, as it always has been
+      const updated: HistoricalGenerationRecords = { syncedTo: date.replace(/-/g, ""), records };
       await env.dispatch_kv.put(HISTORICAL_RECORDS_KEY, JSON.stringify(updated));
       console.log("Found generation records up to " + date);
     }

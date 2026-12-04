@@ -9,7 +9,6 @@ import { syncHvdc } from "./sync/syncHvdc";
 import { syncHvdcHistory } from "./sync/syncHvdcHistory";
 import { backfillFogp } from "./sync/backfillFogp";
 import { checkForStaleData } from "./sync/staleDataCheck";
-import { pruneLiveDays } from "./sync/liveDispatchStore";
 
 async function scheduled(controller: ScheduledController) {
   switch (controller.cron) {
@@ -26,8 +25,6 @@ async function scheduled(controller: ScheduledController) {
     case "02 * * * *":
       await syncDailyDispatch();
       await syncDispatchAggregates();
-      // after the aggregates, which use the live days until EMI's files for them are aggregated
-      await pruneLiveDays();
       await syncGenerationRecords();
       break;
     // the metered generation backfill is mostly waiting on R2, so it has runs of its own to get through it sooner.

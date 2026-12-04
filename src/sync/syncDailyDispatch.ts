@@ -1,5 +1,3 @@
-import { env } from "cloudflare:workers";
-import { HistoricalDispatchRecord } from "../models/historicalDispatchRecord";
 import { CsvRecordParser } from "../services/csvToJson/csvToJson";
 import {
   EmiDailyFile,
@@ -7,7 +5,14 @@ import {
 } from "../services/dailyDispatchFiles/selectFilesToDownload";
 import { queueForReaggregation } from "./syncDispatchAggregates";
 import { listEmiDatasetBlobs } from "../clients/emiDatasets";
-import { CheckpointMetadata } from "../models/checkpointMetadata";
+import {
+  EmiDailyFileIntervals,
+  getEmiDailyFileWriteTimes,
+  getSyncedThrough,
+  markSyncedThrough,
+  saveEmiDailyFile,
+} from "../stores/dispatchDays";
+import { toIsoDate } from "../mcp/dates";
 
 // files are downloaded in parallel batches. each file in progress uses up to ~20MB of memory - 3 at a time
 // stays comfortably within the 128MB limit, 4 caused heavy garbage collection with the largest files
@@ -32,17 +37,17 @@ export async function syncDailyDispatch() {
   console.log("Syncing daily dispatch");
   const startTime = Date.now();
 
-  const lastSyncDate = await env.dispatch_kv.get("latestDailySyncDate");
+  const lastSyncDate = (await getSyncedThrough())?.date ?? null;
   console.log("Syncing any files posted since: " + lastSyncDate);
 
   const after = getDateToCheckAfter(lastSyncDate);
   console.log(after ? "Checking files for dates after " + after : "Checking every file");
-  const [emiFiles, storedUploadTimes] = await Promise.all([
+  const [emiFiles, storedWriteTimes] = await Promise.all([
     getListOfEmiFiles(after),
-    getStoredUploadTimes(after),
+    getEmiDailyFileWriteTimes(after),
   ]);
 
-  const filesToDownload = selectFilesToDownload(emiFiles, lastSyncDate, storedUploadTimes);
+  const filesToDownload = selectFilesToDownload(emiFiles, lastSyncDate, storedWriteTimes);
 
   const republished = filesToDownload.filter((file) => lastSyncDate && file.date <= lastSyncDate);
   if (republished.length > 0) {
@@ -69,8 +74,7 @@ export async function syncDailyDispatch() {
 
     await Promise.all(
       batch.map(async (file) => {
-        const data = await downloadFileAndParse(file.url);
-        await env.dispatch.put("dispatch-" + file.date, JSON.stringify(data));
+        await saveEmiDailyFile(file.date, await downloadFileAndParse(file.url));
       }),
     );
 
@@ -80,8 +84,7 @@ export async function syncDailyDispatch() {
     const lastDate = batch[batch.length - 1].date;
     if (!checkpoint || lastDate > checkpoint) {
       checkpoint = lastDate;
-      const metadata: CheckpointMetadata = { updatedAt: Date.now() };
-      await env.dispatch_kv.put("latestDailySyncDate", checkpoint, { metadata });
+      await markSyncedThrough(checkpoint);
     }
 
     console.log("Synced " + batch.map((file) => file.date).join(", "));
@@ -90,13 +93,13 @@ export async function syncDailyDispatch() {
   console.log("Finished syncing daily dispatch");
 }
 
-async function downloadFileAndParse(url: string) {
+async function downloadFileAndParse(url: string): Promise<EmiDailyFileIntervals> {
   const response = await fetch(url);
   if (!response.ok || !response.body) {
     throw new Error(`Failed to download ${url}: ${response.status}`);
   }
 
-  const out = {} as Record<string, HistoricalDispatchRecord[]>;
+  const out: EmiDailyFileIntervals = {};
 
   // rows are converted as the file downloads, rather than holding the whole file in memory
   const parser = new CsvRecordParser((item) => {
@@ -132,37 +135,16 @@ async function downloadFileAndParse(url: string) {
   return out;
 }
 
-// the date (e.g. 20261008) whose later files are checked: the last few weeks' (or every one since the last sync, when it's
-// further behind), or undefined to check every file
+// the date (e.g. 2026-10-08) whose later files are checked: the last few weeks' (or every one since the last sync, when
+// it's further behind), or undefined to check every file
 function getDateToCheckAfter(lastSyncDate: string | null): string | undefined {
   if (!lastSyncDate || new Date().getUTCHours() === FULL_CHECK_UTC_HOUR) {
     return undefined;
   }
   const recent = new Date(Date.now() - (RECENT_DAYS + 1) * 24 * 60 * 60 * 1000)
     .toISOString()
-    .slice(0, 10)
-    .replace(/-/g, "");
+    .slice(0, 10);
   return lastSyncDate < recent ? lastSyncDate : recent;
-}
-
-// when each stored daily file was last written, by date (e.g. 20261008)
-async function getStoredUploadTimes(after: string | undefined): Promise<Map<string, number>> {
-  const uploadTimes = new Map<string, number>();
-  let cursor: string | undefined;
-
-  do {
-    const listing = await env.dispatch.list({
-      prefix: "dispatch-",
-      startAfter: after && "dispatch-" + after,
-      cursor,
-    });
-    for (const object of listing.objects) {
-      uploadTimes.set(object.key.replace("dispatch-", ""), object.uploaded.getTime());
-    }
-    cursor = listing.truncated ? listing.cursor : undefined;
-  } while (cursor);
-
-  return uploadTimes;
 }
 
 // EMI's files for dates after the given one (or all of them), from the folders of the years they're in
@@ -175,7 +157,8 @@ async function getListOfEmiFiles(after: string | undefined): Promise<EmiDailyFil
   return blobs
     .filter((blob) => blob.name.endsWith("DispatchNodalPricesAndVolumes.csv"))
     .map((blob) => ({
-      date: blob.name.split("/").slice(-1)[0].split("_")[0],
+      // e.g. .../2026/20261008_DispatchNodalPricesAndVolumes.csv
+      date: toIsoDate(blob.name.split("/").slice(-1)[0].split("_")[0]),
       url: blob.url,
       lastModified: blob.lastModified,
     }))

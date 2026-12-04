@@ -9,7 +9,6 @@ function status(id: string, name: string, maxAgeMs: number, age?: number): DataS
   return {
     id,
     name,
-    checkpointKey: id,
     maxAgeMs,
     updatedAt: age === undefined ? undefined : now - age,
   };

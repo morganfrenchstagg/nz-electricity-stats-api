@@ -5,10 +5,8 @@ import { parseEnd, parseStart, todayInNz } from "../dates";
 import { getDispatchDay, resolvePriceNode, toBucket } from "../dispatchDay";
 import { getGxp } from "../nodes";
 import { checkSize } from "../table";
-import {
-  DISPATCH_AGGREGATES_START,
-  getDatesBetween,
-} from "../../services/dispatchAggregation/dispatchAggregation";
+import { getDatesBetween } from "../../services/dispatchAggregation/dispatchAggregation";
+import { DISPATCH_AGGREGATES_START } from "../../stores/dispatchDays";
 
 // each day is about 1MB of dispatch, so a month is as much as a single call reads
 const MAX_DAYS = 31;

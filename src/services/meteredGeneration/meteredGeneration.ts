@@ -56,10 +56,6 @@ export type MeteredGenerationCode = {
 // JSON imports type each source as a string, so the tests check they're each one of the datasets
 export const METERED_GENERATION_CODES = codes as MeteredGenerationCode[];
 
-// each day's metered generation and load by trading period is stored as metered-YYYYMMDD, as the daily dispatch files
-// are stored as dispatch-YYYYMMDD
-export const METERED_DAY_PREFIX = "metered-";
-
 // from 2009 Generation_MD numbers a day's trading periods by the half hours since midnight (46 on the day daylight
 // saving starts, and 50 on the day it ends), as the other datasets always have. before then it numbered them by the
 // clock, so there were always 48: the hour skipped when daylight saving starts is blank, and the hour repeated when it

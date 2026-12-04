@@ -3,7 +3,6 @@ const ONE_HOUR_IN_MS = 60 * 60 * 1000;
 export type DataSource = {
   id: string;
   name: string; // e.g. "offer files", as in "No new offer files for 2 days"
-  checkpointKey: string; // the KV key the source's sync stores its progress in, with CheckpointMetadata
   maxAgeMs: number; // how long it can go without new data before it's stale
 };
 

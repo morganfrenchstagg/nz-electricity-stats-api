@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { checkForMissingUnits } from "../services/missingUnits/missingUnitChecker";
 import { fetchDataFromEmiApi } from "../clients/emiApi";
-import { saveLiveInterval } from "./liveDispatchStore";
+import { saveLiveInterval } from "../stores/dispatchDays";
 import { getOutageListFromPocp } from "../clients/pocpApi";
 import { mapOutagesByUnit } from "../services/outageMapping/outageMapper";
 import { getGenerators } from "../clients/generators";
