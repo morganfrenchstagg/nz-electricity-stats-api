@@ -1,6 +1,13 @@
 import { it, describe, expect } from "vitest";
 
-import { filterTimeseriesSince, generateTimeseries } from "./timeseries";
+import {
+  filterTimeseriesOnDate,
+  filterTimeseriesSince,
+  generateTimeseries,
+  liveTailCovers,
+  RECENT_INTERVALS,
+  toLiveTail,
+} from "./timeseries";
 import { RealTimeDispatch } from "../../models/realTimeDispatch";
 
 describe("generateTimeseries", () => {
@@ -274,7 +281,7 @@ describe("generateTimeseries", () => {
     });
   });
 
-  it("should drop off oldest timestamp if there are more than 864 entries (3 days worth of 5 min interval data)", () => {
+  it("should drop off oldest timestamp if there are more than maxRows entries (e.g. 3 days worth of 5 min interval data)", () => {
     const existingTimeseries = {
       series: ["ABY0111", "ARA2201 ARA0"],
       data: Array.from({ length: 864 }, (_, i) => [
@@ -303,7 +310,7 @@ describe("generateTimeseries", () => {
       },
     ];
 
-    const timeseries = generateTimeseries(existingTimeseries, exampleRtdData);
+    const timeseries = generateTimeseries(existingTimeseries, exampleRtdData, RECENT_INTERVALS);
     expect(timeseries.data.length).toBe(864);
     expect(timeseries.data[0][0]).toBe("2026-05-29T00:05:00");
     expect(timeseries.data[863][0]).toBe("2026-07-01T13:30:00");
@@ -313,7 +320,37 @@ describe("generateTimeseries", () => {
     expect(timeseries.pricing[863]).toStrictEqual(["2026-07-01T13:30:00", 94.08, 0]);
   });
 
-  it("drops as many of the oldest timestamps as it takes to get back to 864 entries", () => {
+  it("drops as many of the oldest timestamps as it takes to get back to maxRows entries", () => {
+    const timestamp = (i: number) =>
+      `2026-05-29T${String(Math.floor(i / 12)).padStart(2, "0")}:${String((i % 12) * 5).padStart(2, "0")}:00`;
+    const existingTimeseries = {
+      series: ["ABY0111"],
+      data: Array.from({ length: 870 }, (_, i) => [timestamp(i), i]),
+      pricing: Array.from({ length: 870 }, (_, i) => [timestamp(i), i]),
+    };
+
+    const timeseries = generateTimeseries(
+      existingTimeseries,
+      [
+        {
+          PointOfConnectionCode: "ABY0111",
+          FiveMinuteIntervalDatetime: "2026-07-01T13:30:00",
+          SPDLoadMegawatt: 0,
+          SPDGenerationMegawatt: 3,
+          DollarsPerMegawattHour: 94.08,
+        },
+      ],
+      RECENT_INTERVALS,
+    );
+
+    expect(timeseries.data.length).toBe(864);
+    expect(timeseries.pricing.length).toBe(864);
+    expect(timeseries.data[0]).toEqual([timestamp(7), 7]);
+    expect(timeseries.pricing[0]).toEqual([timestamp(7), 7]);
+    expect(timeseries.data[863]).toEqual(["2026-07-01T13:30:00", 3]);
+  });
+
+  it("keeps every row when there's no maxRows, as for a day's file", () => {
     const timestamp = (i: number) =>
       `2026-05-29T${String(Math.floor(i / 12)).padStart(2, "0")}:${String((i % 12) * 5).padStart(2, "0")}:00`;
     const existingTimeseries = {
@@ -332,11 +369,9 @@ describe("generateTimeseries", () => {
       },
     ]);
 
-    expect(timeseries.data.length).toBe(864);
-    expect(timeseries.pricing.length).toBe(864);
-    expect(timeseries.data[0]).toEqual([timestamp(7), 7]);
-    expect(timeseries.pricing[0]).toEqual([timestamp(7), 7]);
-    expect(timeseries.data[863]).toEqual(["2026-07-01T13:30:00", 3]);
+    expect(timeseries.data).toHaveLength(871);
+    expect(timeseries.pricing).toHaveLength(871);
+    expect(timeseries.data[0]).toEqual([timestamp(0), 0]);
   });
 
   // todo - no pricing data available
@@ -427,5 +462,66 @@ describe("filterTimeseriesSince", () => {
       data: [],
       pricing: [],
     });
+  });
+});
+
+describe("filterTimeseriesOnDate", () => {
+  it("keeps the date's rows, with all of the nodes", () => {
+    const timeseries = {
+      series: ["ABY0111", "ARA2201 ARA0"],
+      data: [
+        ["2026-05-29T23:55:00", -2.5, 70],
+        ["2026-05-30T00:00:00", -2.576, 72],
+      ],
+      pricing: [
+        ["2026-05-29T23:55:00", 93, 99],
+        ["2026-05-30T00:00:00", 94.08, 100.27],
+      ],
+    };
+
+    expect(filterTimeseriesOnDate(timeseries, "2026-05-30")).toEqual({
+      series: ["ABY0111", "ARA2201 ARA0"],
+      data: [["2026-05-30T00:00:00", -2.576, 72]],
+      pricing: [["2026-05-30T00:00:00", 94.08, 100.27]],
+    });
+  });
+});
+
+describe("the live tail", () => {
+  const time = (i: number) =>
+    `2026-05-30T${String(Math.floor(i / 12)).padStart(2, "0")}:${String((i % 12) * 5).padStart(2, "0")}:00`;
+  const day = (intervals: number) => ({
+    series: ["ABY0111"],
+    data: Array.from({ length: intervals }, (_, i) => [time(i), i]),
+    pricing: Array.from({ length: intervals }, (_, i) => [time(i), i * 10]),
+  });
+
+  it("keeps the day's last 12 intervals, with all of its nodes", () => {
+    const tail = toLiveTail(day(20), "2026-05-30");
+
+    expect(tail.date).toBe("2026-05-30");
+    expect(tail.series).toEqual(["ABY0111"]);
+    expect(tail.data).toEqual(day(20).data.slice(8));
+    expect(tail.pricing).toEqual(day(20).pricing.slice(8));
+  });
+
+  it("covers a since at or after its first interval", () => {
+    const tail = toLiveTail(day(20), "2026-05-30");
+
+    expect(liveTailCovers(tail, "2026-05-30", time(8))).toBe(true);
+    expect(liveTailCovers(tail, "2026-05-30", time(19))).toBe(true);
+    expect(liveTailCovers(tail, "2026-05-30", time(7))).toBe(false);
+  });
+
+  it("covers any since when it has the whole day so far", () => {
+    const tail = toLiveTail(day(5), "2026-05-30");
+
+    expect(liveTailCovers(tail, "2026-05-30", "2026-05-29T23:00:00")).toBe(true);
+  });
+
+  it("doesn't cover other dates", () => {
+    const tail = toLiveTail(day(5), "2026-05-30");
+
+    expect(liveTailCovers(tail, "2026-05-29", "2026-05-29T23:00:00")).toBe(false);
   });
 });

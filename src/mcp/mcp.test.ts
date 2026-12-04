@@ -343,7 +343,7 @@ describe("get_prices", () => {
   });
 
   it("takes the days EMI hasn't published from the live dispatch", async () => {
-    await store(env.dispatch, "timeseries", {
+    await store(env.dispatch, "live-dispatch-20261014", {
       series: ["OTA2201", "BEN2201"],
       data: [
         ["2026-10-14T00:00:00", -500, 0],
@@ -473,7 +473,7 @@ describe("get_day_profile", () => {
   });
 
   it("counts a live day's energy to the end of its latest interval, however many are missing", async () => {
-    await store(env.dispatch, "timeseries", {
+    await store(env.dispatch, "live-dispatch-20261014", {
       series: ["ATI2201 ATI0"],
       data: [
         ["2026-10-14T00:00:00", 100],
@@ -508,7 +508,7 @@ describe("get_day_profile", () => {
 describe("get_current_state", () => {
   beforeEach(async () => {
     const row = (time: string, ...values: number[]) => [time, ...values];
-    await store(env.dispatch, "timeseries", {
+    await store(env.dispatch, "live-dispatch-20261014", {
       series: ["ATI2201 ATI0", "HLY2201 HLY5", "HLY2201 HLY91", "OTA2201", "BEN2201", "MAN2201"],
       data: [
         row("2026-10-14T21:55:00", 60, 0, -40, -500, 0, 0),
@@ -519,7 +519,7 @@ describe("get_current_state", () => {
         row("2026-10-14T22:00:00", 150, 150, 150, 150, 30, 10),
       ],
     });
-    await store(env.dispatch, "hvdc", {
+    await store(env.dispatch, "hvdc-em6-20261014", {
       series: ["northFlow", "southFlow", "northLimit", "southLimit"],
       data: [["2026-10-14T21:00:00", 700, 0, 1200, -600]],
     });
@@ -558,6 +558,54 @@ describe("get_current_state", () => {
         lowest: { node: "MAN2201", price: 10 },
         highest: { node: "OTA2201", price: 150 },
       },
+    });
+  });
+
+  it("takes the latest interval from yesterday's just after midnight, before today has any", async () => {
+    // 00:02 on 15 October in NZ
+    vi.setSystemTime(new Date("2026-10-14T11:02:00Z"));
+    await store(env.dispatch, "live-dispatch-20261014", {
+      series: ["HLY2201 HLY5", "OTA2201"],
+      data: [
+        ["2026-10-14T23:50:00", 280, -420],
+        ["2026-10-14T23:55:00", 270, -410],
+      ],
+      pricing: [
+        ["2026-10-14T23:50:00", 95, 95],
+        ["2026-10-14T23:55:00", 92, 92],
+      ],
+    });
+    const get = vi.spyOn(api, "get");
+
+    const result = await getCurrentState(api, { station: ["Huntly"] });
+
+    expect(result).toMatchObject({
+      asOf: "2026-10-14T23:55:00",
+      generation: { totalMW: 270 },
+      hvdc: { at: "2026-10-14T21:00:00", northMW: 700 },
+    });
+    // yesterday's intervals since an hour ago, rather than the whole of it
+    expect(get.mock.calls.map(([path]) => path)).toEqual(
+      expect.arrayContaining(["/v1/dispatch/2026-10-15", "/v1/dispatch/2026-10-14?since=23:02:00"]),
+    );
+    expect(get).not.toHaveBeenCalledWith("/v1/dispatch/2026-10-14");
+  });
+
+  it("takes the HVDC from yesterday's when em6 hasn't published any of today's yet", async () => {
+    // 00:07 on 15 October in NZ
+    vi.setSystemTime(new Date("2026-10-14T11:07:00Z"));
+    await store(env.dispatch, "live-dispatch-20261015", {
+      series: ["HLY2201 HLY5", "OTA2201"],
+      data: [["2026-10-15T00:00:00", 250, -400]],
+      pricing: [["2026-10-15T00:00:00", 90, 90]],
+    });
+
+    const result = await getCurrentState(api, { station: ["Huntly"] });
+
+    expect(result).toMatchObject({
+      asOf: "2026-10-15T00:00:00",
+      generation: { totalMW: 250 },
+      hvdc: { at: "2026-10-14T21:00:00", northMW: 700 },
     });
   });
 });

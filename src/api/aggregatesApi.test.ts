@@ -175,15 +175,21 @@ describe("aggregates api", () => {
   });
 
   describe("days that haven't been aggregated yet", () => {
-    // the live dispatch's net MW for each node at each interval
+    // the live dispatch's net MW for each node at each interval, in a file for each day
     async function storeLiveDispatch(data: (string | number)[][]) {
-      await env.dispatch.put(
-        "timeseries",
-        JSON.stringify({ series: ["ATI2201 ATI0", "HLY2201 HLY1"], data, pricing: [] }),
-      );
+      const days = Map.groupBy(data, (row) => (row[0] as string).slice(0, 10));
+      for (const [date, rows] of days) {
+        await env.dispatch.put(
+          `live-dispatch-${date.replace(/-/g, "")}`,
+          JSON.stringify({ series: ["ATI2201 ATI0", "HLY2201 HLY1"], data: rows, pricing: [] }),
+        );
+      }
     }
 
     beforeEach(async () => {
+      // midday on 24 October in NZ
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-10-23T23:00:00Z"));
       await storeLiveDispatch([
         ["2026-10-23T00:00:00", 50, -1],
         ["2026-10-23T12:00:00", 50, -1],
@@ -241,6 +247,8 @@ describe("aggregates api", () => {
     });
 
     it("are returned for a month that doesn't have any aggregated days yet", async () => {
+      // 00:05 on 1 November in NZ
+      vi.setSystemTime(new Date("2026-10-31T11:05:00Z"));
       await storeLiveDispatch([
         ["2026-10-31T00:00:00", 50, 0],
         ["2026-11-01T00:00:00", 100, 0],
@@ -275,7 +283,28 @@ describe("aggregates api", () => {
       });
     });
 
-    // the live dispatch is a few MB, so it's only read when it could have days for the period
+    it("count a day over the whole of it once it has ended", async () => {
+      // 00:05 on 25 October in NZ, so the 24th is over
+      vi.setSystemTime(new Date("2026-10-24T11:05:00Z"));
+      await env.dispatch_kv.put("latestAggregatedDispatchDate", "2026-10-23");
+
+      const { json } = await getJson("/v1/dispatch/aggregates/2026/10?nodes=ATI2201");
+
+      expect(json.data).toEqual([["2026-10-24", 2400]]);
+    });
+
+    it("don't include days after today", async () => {
+      await storeLiveDispatch([["2026-10-25T00:00:00", 100, 0]]);
+      await env.dispatch_kv.put("latestAggregatedDispatchDate", "2026-10-23");
+      const get = vi.spyOn(env.dispatch, "get");
+
+      const { json } = await getJson("/v1/dispatch/aggregates/2026/10?nodes=ATI2201");
+
+      expect(json.data).toEqual([["2026-10-24", 1200]]);
+      expect(get).not.toHaveBeenCalledWith("live-dispatch-20261025");
+    });
+
+    // a day of the live dispatch is about a MB, so it's only read when it could have days for the period
     it("aren't read for months that have ended, or for the weekly, monthly and annual totals", async () => {
       await env.dispatch_kv.put("latestAggregatedDispatchDate", "2026-10-22");
       const get = vi.spyOn(env.dispatch, "get");
@@ -289,7 +318,9 @@ describe("aggregates api", () => {
         await storeAggregate(key, aggregate("2026-01-01"));
         expect((await getJson(path)).json.data).toEqual([["2026-01-01", 1200, 2399.5, 9000]]);
       }
-      expect(get).not.toHaveBeenCalledWith("timeseries");
+      expect(get.mock.calls.filter(([key]) => String(key).startsWith("live-dispatch-"))).toEqual(
+        [],
+      );
     });
   });
 

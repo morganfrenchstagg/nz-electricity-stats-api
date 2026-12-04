@@ -18,6 +18,7 @@ import {
 } from "../nodes";
 import { DEFAULT_TOP, topSchema, unitFilterShape } from "../schemas";
 import { toTable } from "../table";
+import { addDays, todayInNz } from "../dates";
 
 export type Outages = Record<
   string,
@@ -59,14 +60,10 @@ export function registerLiveTool(server: McpServer, api: ApiClient) {
 export async function getCurrentState(api: ApiClient, args: LiveArgs, now = new Date()) {
   validateUnitFilter(args);
   const groupBy = args.group_by ?? "fuel";
-  const [recent, outages] = await Promise.all([
-    api.get<DispatchDay>(
-      `/v1/dispatch/recent?since=${toNzTime(new Date(now.getTime() - LOOKBACK_MINUTES * 60000))}`,
-    ),
+  const [dispatch, outages] = await Promise.all([
+    getLatestDispatch(api, now),
     api.get<Outages>("/v1/outages"),
   ]);
-  // when the live dispatch is behind, the whole of it, for its latest interval
-  const dispatch = recent?.data.length ? recent : await api.get<DispatchDay>("/v1/dispatch/recent");
   const latest = dispatch?.data.at(-1);
   if (!dispatch || !latest) {
     throw new Error("The live dispatch is unavailable");
@@ -114,7 +111,7 @@ export async function getCurrentState(api: ApiClient, args: LiveArgs, now = new 
     node: string;
     price: number;
   }[];
-  const hvdc = dispatch.hvdc.data.at(-1);
+  const hvdc = dispatch.hvdc.data.at(-1) ?? (await getPreviousDayHvdc(api, time as string));
   const priceAt = (request: string) =>
     prices[dispatch.series.indexOf(resolvePriceNode(request, dispatch.series) ?? "")] ?? null;
 
@@ -206,6 +203,38 @@ function describePrice(price: { node: string; price: number } | undefined) {
   return (
     price && { node: price.node, substation: getGxp(price.node).substation, price: price.price }
   );
+}
+
+// the live dispatch's latest intervals: today's since an hour ago, which the API answers from the intervals it keeps to
+// hand for clients polling for new ones (or just after midnight, today's so far then yesterday's since an hour ago).
+// when it's further behind than that, the whole of the latest day it has
+async function getLatestDispatch(api: ApiClient, now: Date): Promise<DispatchDay | null> {
+  const [sinceDate, sinceTime] = toNzTime(new Date(now.getTime() - LOOKBACK_MINUTES * 60000)).split(
+    "T",
+  );
+  const today = todayInNz(now);
+  const paths = new Set([
+    ...(sinceDate === today
+      ? [`/v1/dispatch/${today}?since=${sinceTime}`]
+      : [`/v1/dispatch/${today}`, `/v1/dispatch/${sinceDate}?since=${sinceTime}`]),
+    `/v1/dispatch/${today}`,
+    `/v1/dispatch/${addDays(today, -1)}`,
+  ]);
+  for (const path of paths) {
+    const day = await api.get<DispatchDay>(path);
+    if (day?.data.length) {
+      return day;
+    }
+  }
+  return null;
+}
+
+// em6 publishes each half hour about half an hour after it ends, so just after midnight the day has none yet. the
+// previous day's is asked for since its last interval, as the HVDC isn't filtered by since
+async function getPreviousDayHvdc(api: ApiClient, time: string) {
+  const previous = addDays(time.slice(0, 10), -1);
+  const day = await api.get<DispatchDay>(`/v1/dispatch/${previous}?since=23:55:00`);
+  return day?.hvdc.data.at(-1);
 }
 
 // in the same format as the dispatch's timestamps, e.g. 2026-10-14T22:00:00

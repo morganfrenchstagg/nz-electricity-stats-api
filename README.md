@@ -37,6 +37,14 @@ The API republishes data from:
 
 This API isn't affiliated with or endorsed by the Electricity Authority, Transpower or any other data provider.
 
+## A day's dispatch
+
+`/v1/dispatch/:date` (e.g. `/v1/dispatch/2026-10-14`) has each node's generation less load and price in each 5-minute interval of an NZ day, from EMI's daily dispatch files. EMI publishes each day's file the day after, so until then it's the intervals so far from EMI's real-time dispatch, with `live: true`. The dispatch sync keeps each day's live intervals in a file of its own (`live-dispatch-YYYYMMDD` in R2), already in the shape the route returns, and deletes it once EMI's file has replaced it and been aggregated.
+
+A live day is cached until its next interval is due. To keep today up to date, ask for the intervals `since` the latest one you have. It's a time of day, as the date is already in the path (e.g. `/v1/dispatch/2026-10-14?since=21:55:00`, or `21:55`). The sync also keeps the current day's last hour of intervals to hand (`live-dispatch-tail`), so these requests don't read the whole day. A day's `series` only ever has nodes added to the end, so the rows line up with the ones a client already has. Each new day starts its own `series`.
+
+`/v1/dispatch/recent` (the last 3 days in one timeseries) is deprecated, and will be removed once the map has moved to `/v1/dispatch/:date`.
+
 ## Generation and load before the dispatch data
 
 EMI's daily dispatch files start in September 2020, so the dispatch aggregates (`/v1/dispatch/aggregates`) before 11 September 2020 are filled in from EMI's metered generation ([Generation_MD](https://www.emi.ea.govt.nz/Wholesale/Datasets/Generation/Generation_MD)) and what each point of connection took from and injected into the grid ([Grid export](https://www.emi.ea.govt.nz/Wholesale/Datasets/Metered_data/Grid_export) and [Grid import](https://www.emi.ea.govt.nz/Wholesale/Datasets/Metered_data/Grid_import)), which go back to August 1997. For those days `/v1/dispatch/:date` also returns each unit's average generation and each point of connection's average load (MW) in each half-hour trading period, without prices (including 10 September 2020, as EMI's first daily dispatch file only starts at 9:35am that day).
@@ -71,7 +79,7 @@ From 11 to 30 September 2020, which both cover, the total load is within 1% of t
 
 ## The HVDC
 
-Each response from `/v1/dispatch/recent` and `/v1/dispatch/:date` has the HVDC as `hvdc`, a timeseries with a row for each half hour: its NZ time, then the MW flowing north and south and the north and south transfer limits (em6 gives the south limit as negative). `/v1/dispatch/recent` has em6's half hours over the same last 3 days as the dispatch, all of them even with `since`.
+Each response from `/v1/dispatch/:date` (and the deprecated `/v1/dispatch/recent`) has the HVDC as `hvdc`, a timeseries with a row for each half hour: its NZ time, then the MW flowing north and south and the north and south transfer limits (em6 gives the south limit as negative). `since` doesn't filter it, as em6 publishes each half hour about half an hour after it ends, by when the dispatch is well past it. `/v1/dispatch/recent` has em6's half hours over the same last 3 days as the dispatch.
 
 For `/v1/dispatch/:date`, the flows come from EMI's metered [HVDC flows](https://www.emi.ea.govt.nz/Wholesale/Datasets/Metered_data/HVDC_Flows), back to August 1997 as the generation is, with each half hour at the start of its trading period. EMI has no transfer limits, so they come from em6, whose half hours have only been kept for each day since the end of October 2026, so they're null before then. EMI publishes each month about 10 days after it ends, so until then a day's flows come from em6 too.
 

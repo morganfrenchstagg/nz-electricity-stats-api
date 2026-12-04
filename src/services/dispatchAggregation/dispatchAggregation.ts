@@ -79,62 +79,49 @@ export function calculateDailyEnergy(
 }
 
 /**
- * Calculates the energy (MWh) generated/consumed by each node on each day in the live dispatch timeseries, for the
- * days that haven't had their daily dispatch file published yet.
+ * Calculates the energy (MWh) generated/consumed by each node on a day from the live dispatch, for the days that haven't
+ * had their daily dispatch file published yet.
  *
- * The live timeseries regularly misses intervals, so like calculateDailyEnergy they're filled by averaging the
- * intervals we do have. The last day is only counted up to the end of its latest interval, so today is the energy
+ * The live dispatch regularly misses intervals, so like calculateDailyEnergy they're filled by averaging the intervals
+ * we do have. A day still in progress (today) is only counted up to the end of its latest interval, so it's the energy
  * so far rather than a projection for the whole day.
  *
  * The timeseries only has each node's net MW, so it's counted as generation when positive and load when negative.
  */
-export function calculateLiveDailyEnergy(timeseries: Timeseries): AggregateDataPoint[] {
-  const rowsByDate = new Map<string, any[][]>();
-  for (const row of timeseries.data) {
-    const date = row[0].slice(0, 10);
-    if (!rowsByDate.has(date)) {
-      rowsByDate.set(date, []);
+export function calculateLiveDayEnergy(
+  date: string,
+  day: Timeseries,
+  inProgress: boolean,
+): AggregateDataPoint {
+  const rows = day.data;
+  const hours =
+    inProgress && rows.length > 0
+      ? hoursToEndOfInterval(date, rows[rows.length - 1][0])
+      : hoursInNzDay(date);
+  const nodes = {} as Record<string, NodeEnergy>;
+
+  day.series.forEach((node, column) => {
+    let generation = 0;
+    let load = 0;
+    for (const row of rows) {
+      generation += Math.max(row[column + 1], 0);
+      load += Math.max(-row[column + 1], 0);
     }
-    rowsByDate.get(date)!.push(row);
-  }
 
-  const dates = [...rowsByDate.keys()];
-  // the timeseries only keeps the last few days, so its first day is usually only partly covered
-  if (!timeseries.data[0]?.[0].endsWith("T00:00:00")) {
-    dates.shift();
-  }
-
-  return dates.map((date, index) => {
-    const rows = rowsByDate.get(date)!;
-    const hours =
-      index === dates.length - 1
-        ? hoursToEndOfInterval(date, rows[rows.length - 1][0])
-        : hoursInNzDay(date);
-    const nodes = {} as Record<string, NodeEnergy>;
-
-    timeseries.series.forEach((node, column) => {
-      let generation = 0;
-      let load = 0;
-      for (const row of rows) {
-        generation += Math.max(row[column + 1], 0);
-        load += Math.max(-row[column + 1], 0);
-      }
-
-      // most nodes are at 0MW all day, and the daily dispatch files leave them out
-      if (generation > 0 || load > 0) {
-        nodes[node] = {
-          g: round((generation / rows.length) * hours),
-          l: round((load / rows.length) * hours),
-        };
-      }
-    });
-
-    return {
-      from: date,
-      to: date,
-      nodes,
-    };
+    // most nodes are at 0MW all day, and the daily dispatch files leave them out
+    if (generation > 0 || load > 0) {
+      nodes[node] = {
+        g: round((generation / rows.length) * hours),
+        l: round((load / rows.length) * hours),
+      };
+    }
   });
+
+  return {
+    from: date,
+    to: date,
+    nodes,
+  };
 }
 
 export function sumDataPoints(

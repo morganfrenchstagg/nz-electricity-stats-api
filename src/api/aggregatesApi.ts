@@ -7,10 +7,10 @@ import {
   AggregateResolution,
   DispatchAggregate,
 } from "../models/dispatchAggregate";
-import { Timeseries } from "../models/timeseries";
 import {
-  calculateLiveDailyEnergy,
+  calculateLiveDayEnergy,
   getAggregateKey,
+  getDatesBetween,
   getMonthBounds,
   toTimeseries,
   upsertDataPoint,
@@ -23,6 +23,8 @@ import { LATEST_METERED_HVDC_DATE_KEY } from "../sync/syncHvdcHistory";
 import { HVDC_AGGREGATE_PREFIX } from "../services/hvdc/hvdc";
 import { ONE_DAY_IN_SECONDS } from "../utilities/utilities";
 import { edgeCache } from "../utilities/edgeCache";
+import { readLiveDay } from "../sync/liveDispatchStore";
+import { addDays, todayInNz } from "../mcp/dates";
 import { createApi, json, message } from "../openapi";
 import { nodeList, nzDate, timeseriesRow } from "./schemas";
 
@@ -244,20 +246,22 @@ async function getLiveDays(
   latestDate: string | null,
   aggregate: DispatchAggregate | null,
 ): Promise<AggregateDataPoint[]> {
-  const file = await env.dispatch.get("timeseries");
-  if (!file) {
-    return [];
-  }
-
+  const today = todayInNz();
+  const { from, to } = getMonthBounds(month);
   // KV can lag behind R2 for a little while, so the aggregate file can already have a day after latestDate
   const aggregated = new Set(aggregate?.data.map((day) => day.from));
+  const dates = getDatesBetween(
+    latestDate !== null && latestDate >= from ? addDays(latestDate, 1) : from,
+    to < today ? to : today,
+  ).filter((date) => !aggregated.has(date));
 
-  return calculateLiveDailyEnergy((await file.json()) as Timeseries).filter(
-    (day) =>
-      day.from.slice(0, 7) === month &&
-      (latestDate === null || day.from > latestDate) &&
-      !aggregated.has(day.from),
+  const days = await Promise.all(
+    dates.map(async (date) => {
+      const day = await readLiveDay(date);
+      return day && day.data.length > 0 ? calculateLiveDayEnergy(date, day, date === today) : null;
+    }),
   );
+  return days.filter((day) => day !== null);
 }
 
 // a new day is aggregated about once a day (when EMI publishes the previous day's file), so periods still receiving
