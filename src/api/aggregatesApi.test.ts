@@ -407,7 +407,7 @@ describe("aggregates api", () => {
         "2026-08-31",
       );
 
-      expect(get).not.toHaveBeenCalledWith("timeseries");
+      expect(get).not.toHaveBeenCalledWith(expect.stringMatching(/^live-dispatch-/));
     });
 
     it("caches periods that are still receiving data until a day after the last update", async () => {
