@@ -190,10 +190,7 @@ describe("documented responses", () => {
       }),
     );
 
-    await expectDocumentedResponse(
-      "/v1/dispatch/2026-10-14?since=2026-10-14T21:55:00",
-      "/v1/dispatch/{date}",
-    );
+    await expectDocumentedResponse("/v1/dispatch/2026-10-14?since=21:55:00", "/v1/dispatch/{date}");
   });
 
   it("/v1/dispatch/{date} with an invalid since", async () => {

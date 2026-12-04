@@ -41,7 +41,7 @@ This API isn't affiliated with or endorsed by the Electricity Authority, Transpo
 
 `/v1/dispatch/:date` (e.g. `/v1/dispatch/2026-10-14`) has each node's generation less load and price in each 5-minute interval of an NZ day, from EMI's daily dispatch files. EMI publishes each day's file the day after, so until then it's the intervals so far from EMI's real-time dispatch, with `live: true`. The dispatch sync keeps each day's live intervals in a file of its own (`live-dispatch-YYYYMMDD` in R2), already in the shape the route returns, and deletes it once EMI's file has replaced it and been aggregated.
 
-A live day is cached until its next interval is due. To keep today up to date, ask for the intervals `since` the latest one you have (e.g. `/v1/dispatch/2026-10-14?since=2026-10-14T21:55:00`). The sync also keeps the current day's last hour of intervals to hand (`live-dispatch-tail`), so these requests don't read the whole day. A day's `series` only ever has nodes added to the end, so the rows line up with the ones a client already has. Each new day starts its own `series`.
+A live day is cached until its next interval is due. To keep today up to date, ask for the intervals `since` the latest one you have. It's a time of day, as the date is already in the path (e.g. `/v1/dispatch/2026-10-14?since=21:55:00`, or `21:55`). The sync also keeps the current day's last hour of intervals to hand (`live-dispatch-tail`), so these requests don't read the whole day. A day's `series` only ever has nodes added to the end, so the rows line up with the ones a client already has. Each new day starts its own `series`.
 
 `/v1/dispatch/recent` (the last 3 days in one timeseries) is deprecated, and will be removed once the map has moved to `/v1/dispatch/:date`.
 

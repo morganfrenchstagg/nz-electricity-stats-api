@@ -489,9 +489,7 @@ describe("dispatch api", () => {
           await env.dispatch.put("live-dispatch-tail", JSON.stringify(tail));
           const get = vi.spyOn(env.dispatch, "get");
 
-          const { response, json } = await getJson(
-            "/v1/dispatch/2026-10-14?since=2026-10-14T21:55:00",
-          );
+          const { response, json } = await getJson("/v1/dispatch/2026-10-14?since=21:55:00");
 
           expect(json).toEqual({
             series: ["ATI2201 ATI0", "ALB0331"],
@@ -507,9 +505,7 @@ describe("dispatch api", () => {
         it("returns no intervals, cached until the next one should be available, when there's nothing newer", async () => {
           await env.dispatch.put("live-dispatch-tail", JSON.stringify(tail));
 
-          const { response, json } = await getJson(
-            "/v1/dispatch/2026-10-14?since=2026-10-14T22:00:00",
-          );
+          const { response, json } = await getJson("/v1/dispatch/2026-10-14?since=22:00:00");
 
           expect(json.data).toEqual([]);
           expect(json.pricing).toEqual([]);
@@ -528,9 +524,10 @@ describe("dispatch api", () => {
             JSON.stringify({ ...tail, data: twelve, pricing: twelve }),
           );
 
-          const { json } = await getJson("/v1/dispatch/2026-10-14?since=2026-10-13T23:00:00");
+          const { json } = await getJson("/v1/dispatch/2026-10-14?since=20:00:00");
 
-          expect(json.data).toEqual(today.data);
+          // the tail would have had 21:00 to 21:55
+          expect(json.data).toEqual([["2026-10-14T22:00:00", 50, -20]]);
         });
 
         it("reads the whole day when the tail is for another day", async () => {
@@ -539,13 +536,13 @@ describe("dispatch api", () => {
             JSON.stringify({ ...yesterday, date: "2026-10-13" }),
           );
 
-          const { json } = await getJson("/v1/dispatch/2026-10-14?since=2026-10-14T21:55:00");
+          const { json } = await getJson("/v1/dispatch/2026-10-14?since=21:55:00");
 
           expect(json.data).toEqual([["2026-10-14T22:00:00", 50, -20]]);
         });
 
         it("reads the whole day before the tail's been written", async () => {
-          const { json } = await getJson("/v1/dispatch/2026-10-14?since=2026-10-14T21:55:00");
+          const { json } = await getJson("/v1/dispatch/2026-10-14?since=21:55:00");
 
           expect(json.data).toEqual([["2026-10-14T22:00:00", 50, -20]]);
         });
@@ -553,13 +550,13 @@ describe("dispatch api", () => {
         it("still returns all of the day's HVDC, as em6 publishes each half hour after the dispatch has passed it", async () => {
           await env.dispatch.put("hvdc-em6-20261014", JSON.stringify(HVDC_TIMESERIES));
 
-          const { json } = await getJson("/v1/dispatch/2026-10-14?since=2026-10-14T22:00:00");
+          const { json } = await getJson("/v1/dispatch/2026-10-14?since=22:00:00");
 
           expect(json.hvdc).toEqual(HVDC_TIMESERIES);
         });
 
         it("filters the days EMI has published too", async () => {
-          const { json } = await getJson("/v1/dispatch/2026-10-12?since=2026-10-12T00:00:00");
+          const { json } = await getJson("/v1/dispatch/2026-10-12?since=00:00:00");
 
           expect(json).toMatchObject({
             data: [["2026-10-12T00:05:00", 52, 0]],
@@ -568,7 +565,14 @@ describe("dispatch api", () => {
           });
         });
 
-        it.each(["2026-10-14", "2026-10-14T22:00:00Z", "yesterday", ""])(
+        it("takes a time without seconds", async () => {
+          const { json } = await getJson("/v1/dispatch/2026-10-14?since=21:55");
+
+          expect(json.data).toEqual([["2026-10-14T22:00:00", 50, -20]]);
+        });
+
+        // the date is already in the path, so since is only a time of day
+        it.each(["2026-10-14T21:55:00", "2026-10-14", "24:00", "9:55", "21:60", "yesterday", ""])(
           "returns 400 for since=%s",
           async (since) => {
             const { response, json } = await getJson(
@@ -577,7 +581,7 @@ describe("dispatch api", () => {
 
             expect(response.status).toBe(400);
             expect(json).toEqual({
-              message: "Invalid since, expected an NZ time like 2026-10-14T21:55:00",
+              message: "Invalid since, expected an NZ time of day like 21:55:00",
             });
           },
         );

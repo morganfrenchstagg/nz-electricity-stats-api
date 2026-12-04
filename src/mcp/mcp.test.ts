@@ -586,10 +586,7 @@ describe("get_current_state", () => {
     });
     // yesterday's intervals since an hour ago, rather than the whole of it
     expect(get.mock.calls.map(([path]) => path)).toEqual(
-      expect.arrayContaining([
-        "/v1/dispatch/2026-10-15?since=2026-10-14T23:02:00",
-        "/v1/dispatch/2026-10-14?since=2026-10-14T23:02:00",
-      ]),
+      expect.arrayContaining(["/v1/dispatch/2026-10-15", "/v1/dispatch/2026-10-14?since=23:02:00"]),
     );
     expect(get).not.toHaveBeenCalledWith("/v1/dispatch/2026-10-14");
   });

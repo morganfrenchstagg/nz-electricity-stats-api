@@ -205,19 +205,21 @@ function describePrice(price: { node: string; price: number } | undefined) {
   );
 }
 
-// the live dispatch's latest intervals: today's since an hour ago (or yesterday's, just after midnight), which the API
-// answers from the intervals it keeps to hand for clients polling for new ones. when it's further behind than that, the
-// whole of the latest day it has
+// the live dispatch's latest intervals: today's since an hour ago, which the API answers from the intervals it keeps to
+// hand for clients polling for new ones (or just after midnight, today's so far then yesterday's since an hour ago).
+// when it's further behind than that, the whole of the latest day it has
 async function getLatestDispatch(api: ApiClient, now: Date): Promise<DispatchDay | null> {
-  const since = toNzTime(new Date(now.getTime() - LOOKBACK_MINUTES * 60000));
+  const [sinceDate, sinceTime] = toNzTime(new Date(now.getTime() - LOOKBACK_MINUTES * 60000)).split(
+    "T",
+  );
   const today = todayInNz(now);
-  const sinceDate = since.slice(0, 10);
-  const paths = [
-    `/v1/dispatch/${today}?since=${since}`,
-    ...(sinceDate < today ? [`/v1/dispatch/${sinceDate}?since=${since}`] : []),
+  const paths = new Set([
+    ...(sinceDate === today
+      ? [`/v1/dispatch/${today}?since=${sinceTime}`]
+      : [`/v1/dispatch/${today}`, `/v1/dispatch/${sinceDate}?since=${sinceTime}`]),
     `/v1/dispatch/${today}`,
     `/v1/dispatch/${addDays(today, -1)}`,
-  ];
+  ]);
   for (const path of paths) {
     const day = await api.get<DispatchDay>(path);
     if (day?.data.length) {
@@ -231,7 +233,7 @@ async function getLatestDispatch(api: ApiClient, now: Date): Promise<DispatchDay
 // previous day's is asked for since its last interval, as the HVDC isn't filtered by since
 async function getPreviousDayHvdc(api: ApiClient, time: string) {
   const previous = addDays(time.slice(0, 10), -1);
-  const day = await api.get<DispatchDay>(`/v1/dispatch/${previous}?since=${previous}T23:55:00`);
+  const day = await api.get<DispatchDay>(`/v1/dispatch/${previous}?since=23:55:00`);
   return day?.hvdc.data.at(-1);
 }
 

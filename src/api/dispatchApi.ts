@@ -139,7 +139,7 @@ const SINCE_FORMAT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/;
 
 // optionally only return the intervals after a timestamp, e.g. ?since=2026-10-14T21:55:00. clients that are up to date
 // all ask for the intervals since the latest one, so the edge cache answers most polls
-const sinceQuery = z.object({
+const recentSinceQuery = z.object({
   since: z
     .string()
     .regex(SINCE_FORMAT, "Invalid since, expected an NZ time like 2026-10-14T21:55:00")
@@ -163,7 +163,7 @@ const recentRoute = createRoute({
     "Each node's generation less load and price in each 5-minute interval over the last 3 days, from EMI's real-time " +
     "dispatch, and the HVDC's half hours over the same days. It's cached until the next interval is due. Deprecated: " +
     "use `/v1/dispatch/{date}` for each day, with `since` to poll for new intervals.",
-  request: { query: sinceQuery },
+  request: { query: recentSinceQuery },
   responses: {
     200: json(
       "The intervals, empty until the first sync",
@@ -334,11 +334,27 @@ app.openapi(latestRoute, async (c) => {
   );
 });
 
+// /v1/dispatch/:date's since is a time of day, as the date is already in the path, e.g. 21:55:00 or 21:55
+const TIME_OF_DAY_FORMAT = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
+
+const timeOfDaySinceQuery = z.object({
+  since: z
+    .string()
+    .regex(TIME_OF_DAY_FORMAT, "Invalid since, expected an NZ time of day like 21:55:00")
+    .optional()
+    .openapi({
+      description:
+        "Only the intervals after this NZ time of day (HH:MM:SS or HH:MM) on the date, e.g. the latest one a client " +
+        "already has. `hvdc` still has all its half hours",
+      example: "21:55:00",
+    }),
+});
+
 // a day's dispatch by interval, or its metered generation and load by trading period for the days the aggregates take
 // from metered data (including the first, partial, day of dispatch files). each falls back to the other, e.g. while
 // the metered data is still being backfilled. days EMI hasn't published yet are the live dispatch's intervals so far.
-// the HVDC's half hours are returned with it as hvdc. ?since= only returns the intervals after it, for clients polling
-// today's for new ones
+// the HVDC's half hours are returned with it as hvdc. ?since= (a time of day) only returns the intervals after it, for
+// clients polling today's for new ones
 const dayRoute = createRoute({
   method: "get",
   path: "/{date}",
@@ -359,7 +375,7 @@ const dayRoute = createRoute({
         .string()
         .openapi({ description: "An NZ day, as YYYY-MM-DD or YYYYMMDD", example: "2026-10-14" }),
     }),
-    query: sinceQuery,
+    query: timeOfDaySinceQuery,
   },
   responses: {
     200: json(
@@ -386,14 +402,17 @@ const dayRoute = createRoute({
         })
         .openapi("DayDispatch"),
     ),
-    400: message("since isn't an NZ time like 2026-10-14T21:55:00"),
+    400: message("since isn't an NZ time of day like 21:55:00"),
     404: message("No data for this date"),
   },
 });
 
 app.openapi(dayRoute, async (c) => {
   const date = c.req.valid("param").date.replace(/-/g, "");
-  const { since } = c.req.valid("query");
+  const sinceTime = c.req.valid("query").since;
+  // compared with the rows' timestamps, e.g. 2026-10-14T21:55:00
+  const since =
+    sinceTime && `${toIsoDate(date)}T${sinceTime.length === 5 ? `${sinceTime}:00` : sinceTime}`;
   const today = todayInNz();
   if (toIsoDate(date) > today) {
     return c.json({ message: "No data for this date" }, 404);
