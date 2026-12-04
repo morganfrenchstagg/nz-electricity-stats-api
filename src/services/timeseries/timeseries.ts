@@ -1,14 +1,20 @@
 import { RealTimeDispatch } from "../../models/realTimeDispatch";
-import { Timeseries } from "../../models/timeseries";
+import { LiveTail, Timeseries } from "../../models/timeseries";
 
 // the recent endpoint's last few days of dispatch, which the HVDC returned with it covers too (see toRecentHvdc)
 export const TIMESERIES_DAYS = 3;
 
-const MAX_DATA_POINTS = (60 / 5) * 24 * TIMESERIES_DAYS;
+export const RECENT_INTERVALS = (60 / 5) * 24 * TIMESERIES_DAYS;
 
+// how many of a day's latest intervals the live tail keeps: an hour of them, enough for clients that are up to date
+// (or a few intervals behind) to be answered from it rather than the whole day
+export const LIVE_TAIL_INTERVALS = 12;
+
+// adds the dispatch's interval to the timeseries, keeping only the last maxRows rows (all of them by default)
 export function generateTimeseries(
   existingTimeseries: Timeseries,
   rtdData: RealTimeDispatch[],
+  maxRows = Infinity,
 ): Timeseries {
   if (
     rtdData.length === 0 ||
@@ -38,8 +44,8 @@ export function generateTimeseries(
     pricingRow[column] = item.DollarsPerMegawattHour;
   }
 
-  // the last few days, including the new row
-  const start = Math.max(existingTimeseries.data.length - (MAX_DATA_POINTS - 1), 0);
+  // the last maxRows, including the new row
+  const start = Math.max(existingTimeseries.data.length - (maxRows - 1), 0);
   const width = series.length + 1;
   const data = existingTimeseries.data
     .slice(start)
@@ -75,4 +81,38 @@ export function filterTimeseriesSince(timeseries: Timeseries, since: string): Ti
     data: timeseries.data.filter((row: any[]) => row[0] > since),
     pricing: timeseries.pricing.filter((row: any[]) => row[0] > since),
   };
+}
+
+// the rows on an NZ date (e.g. 2026-10-14), with all of the timeseries' nodes
+export function filterTimeseriesOnDate(timeseries: Timeseries, date: string): Timeseries {
+  const onDate = (rows: any[]) => rows.filter((row) => (row[0] as string).startsWith(date));
+  return {
+    series: timeseries.series,
+    data: onDate(timeseries.data),
+    pricing: onDate(timeseries.pricing ?? []),
+  };
+}
+
+// a day's last few intervals, with the day's nodes, so they line up with the whole day's rows
+export function toLiveTail(
+  day: Timeseries,
+  date: string,
+  intervals = LIVE_TAIL_INTERVALS,
+): LiveTail {
+  return {
+    date,
+    series: day.series,
+    data: day.data.slice(-intervals),
+    pricing: day.pricing.slice(-intervals),
+  };
+}
+
+// whether the tail has every row of the date after `since`: it's for the date, and either has the whole day so far or
+// starts at or before since
+export function liveTailCovers(tail: LiveTail, date: string, since: string): boolean {
+  return (
+    tail.date === date &&
+    tail.data.length > 0 &&
+    (tail.data.length < LIVE_TAIL_INTERVALS || since >= tail.data[0][0])
+  );
 }

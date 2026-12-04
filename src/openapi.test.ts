@@ -168,7 +168,7 @@ describe("documented responses", () => {
 
   it("/v1/dispatch/{date} from the live dispatch, before EMI has published it", async () => {
     await env.dispatch.put(
-      "timeseries",
+      "live-dispatch-20261014",
       JSON.stringify({
         series: ["ATI2201 ATI0", "ALB0331"],
         data: [["2026-10-14T22:00:00", 50, -20]],
@@ -177,6 +177,31 @@ describe("documented responses", () => {
     );
 
     await expectDocumentedResponse("/v1/dispatch/2026-10-14", "/v1/dispatch/{date}");
+  });
+
+  it("/v1/dispatch/{date} since an interval, from the live dispatch's tail", async () => {
+    await env.dispatch.put(
+      "live-dispatch-tail",
+      JSON.stringify({
+        date: "2026-10-14",
+        series: ["ATI2201 ATI0", "ALB0331"],
+        data: [["2026-10-14T22:00:00", 50, -20]],
+        pricing: [["2026-10-14T22:00:00", 120.5, 130]],
+      }),
+    );
+
+    await expectDocumentedResponse(
+      "/v1/dispatch/2026-10-14?since=2026-10-14T21:55:00",
+      "/v1/dispatch/{date}",
+    );
+  });
+
+  it("/v1/dispatch/{date} with an invalid since", async () => {
+    await expectDocumentedResponse(
+      "/v1/dispatch/2026-10-14?since=today",
+      "/v1/dispatch/{date}",
+      400,
+    );
   });
 
   it("/v1/dispatch/{date} with no data", async () => {

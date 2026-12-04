@@ -83,6 +83,11 @@ class FakeR2Bucket {
     };
   }
 
+  async head(key: string) {
+    const object = this.objects.get(key);
+    return object ? toListedObject(object) : null;
+  }
+
   async put(key: string, value: string) {
     if (typeof value !== "string") {
       throw new Error("FakeR2Bucket only supports string values");

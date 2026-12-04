@@ -89,6 +89,149 @@ describe("syncDispatch", () => {
     });
   });
 
+  describe("each day's live dispatch", () => {
+    const yesterday = {
+      series: ["ATI2201 ATI0", "ALB0331"],
+      data: [["2026-10-13T23:55:00", 40, -15]],
+      pricing: [["2026-10-13T23:55:00", 100, 105]],
+    };
+
+    it("adds the interval to its day's file, and keeps the day's latest intervals as the tail", async () => {
+      await env.dispatch.put(
+        "live-dispatch-20261014",
+        JSON.stringify({
+          series: ["ALB0331"],
+          data: [["2026-10-14T21:55:00", -18]],
+          pricing: [["2026-10-14T21:55:00", 115]],
+        }),
+      );
+      mockApis();
+
+      await syncDispatch();
+
+      // the day's nodes keep their columns, with new ones added after them
+      const day = {
+        series: ["ALB0331", "ATI2201 ATI0"],
+        data: [
+          ["2026-10-14T21:55:00", -18, 0],
+          ["2026-10-14T22:00:00", -20, 50],
+        ],
+        pricing: [
+          ["2026-10-14T21:55:00", 115, 0],
+          ["2026-10-14T22:00:00", 130, 120.5],
+        ],
+      };
+      expect(await getJson(env.dispatch, "live-dispatch-20261014")).toEqual(day);
+      expect(await getJson(env.dispatch, "live-dispatch-tail")).toEqual({
+        date: "2026-10-14",
+        ...day,
+      });
+    });
+
+    it("starts a new file for each day, leaving the day before's as it was", async () => {
+      await env.dispatch.put("live-dispatch-20261013", JSON.stringify(yesterday));
+      mockApis();
+
+      await syncDispatch();
+
+      expect(await getJson(env.dispatch, "live-dispatch-20261013")).toEqual(yesterday);
+      expect(await getJson(env.dispatch, "live-dispatch-20261014")).toEqual({
+        series: ["ATI2201 ATI0", "ALB0331"],
+        data: [["2026-10-14T22:00:00", 50, -20]],
+        pricing: [["2026-10-14T22:00:00", 120.5, 130]],
+      });
+    });
+
+    it("keeps only the day's last 12 intervals in the tail", async () => {
+      const times = Array.from(
+        { length: 20 },
+        (_, i) => `2026-10-14T20:${String(i * 3).padStart(2, "0")}:00`,
+      );
+      await env.dispatch.put(
+        "live-dispatch-20261014",
+        JSON.stringify({
+          series: ["ATI2201 ATI0", "ALB0331"],
+          data: times.map((time) => [time, 50, -20]),
+          pricing: times.map((time) => [time, 120, 130]),
+        }),
+      );
+      mockApis();
+
+      await syncDispatch();
+
+      const tail = (await getJson(env.dispatch, "live-dispatch-tail")) as { data: any[][] };
+      expect(tail.data).toHaveLength(12);
+      expect(tail.data.at(-1)![0]).toBe("2026-10-14T22:00:00");
+      expect(tail.data[0][0]).toBe(times[9]);
+    });
+
+    // the live days were only in the 3-day timeseries before they had files of their own
+    describe("starting from the 3-day timeseries", () => {
+      const legacy = {
+        series: ["ATI2201 ATI0", "ALB0331"],
+        data: [
+          ["2026-10-12T23:55:00", 30, -10],
+          ["2026-10-13T23:55:00", 40, -15],
+          ["2026-10-14T21:55:00", 45, -18],
+        ],
+        pricing: [
+          ["2026-10-12T23:55:00", 90, 95],
+          ["2026-10-13T23:55:00", 100, 105],
+          ["2026-10-14T21:55:00", 110, 115],
+        ],
+      };
+
+      beforeEach(async () => {
+        await env.dispatch_kv.put("latestDispatchTime", JSON.stringify("2026-10-14T21:55:00"));
+        await env.dispatch.put("timeseries", JSON.stringify(legacy));
+        // EMI has published the 12th
+        await env.dispatch.put("dispatch-20261012", JSON.stringify({}));
+      });
+
+      it("starts today's file from it, and gives the days EMI hasn't published their own", async () => {
+        mockApis();
+
+        await syncDispatch();
+
+        expect(await getJson(env.dispatch, "live-dispatch-20261014")).toEqual({
+          series: ["ATI2201 ATI0", "ALB0331"],
+          data: [
+            ["2026-10-14T21:55:00", 45, -18],
+            ["2026-10-14T22:00:00", 50, -20],
+          ],
+          pricing: [
+            ["2026-10-14T21:55:00", 110, 115],
+            ["2026-10-14T22:00:00", 120.5, 130],
+          ],
+        });
+        expect(await getJson(env.dispatch, "live-dispatch-20261013")).toEqual(yesterday);
+        expect(await env.dispatch.get("live-dispatch-20261012")).toBeNull();
+      });
+
+      it("doesn't replace a day's file that's already been started", async () => {
+        const started = { ...yesterday, data: [["2026-10-13T23:55:00", 1, 1]] };
+        await env.dispatch.put("live-dispatch-20261013", JSON.stringify(started));
+        mockApis();
+
+        await syncDispatch();
+
+        expect(await getJson(env.dispatch, "live-dispatch-20261013")).toEqual(started);
+      });
+
+      it("isn't read again once today's file has been started", async () => {
+        await env.dispatch.put(
+          "live-dispatch-20261014",
+          JSON.stringify({ series: [], data: [], pricing: [] }),
+        );
+        mockApis();
+
+        await syncDispatch();
+
+        expect(await env.dispatch.get("live-dispatch-20261013")).toBeNull();
+      });
+    });
+  });
+
   it("doesn't rewrite the dispatch when EMI hasn't published a new interval yet", async () => {
     await env.dispatch_kv.put("latestDispatchTime", JSON.stringify("2026-10-14T21:55:00"));
     const stale = [rtd("ATI2201 ATI0", 45, 0, 110, "2026-10-14T21:55:00")];
@@ -97,6 +240,7 @@ describe("syncDispatch", () => {
     await syncDispatch();
 
     expect(await env.dispatch.get("timeseries")).toBeNull();
+    expect(await env.dispatch.get("live-dispatch-20261014")).toBeNull();
     expect(await env.dispatch_kv.get("latestDispatch")).toBeNull();
   });
 
