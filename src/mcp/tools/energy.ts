@@ -1,7 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { ApiClient, mapWithConcurrency, round, runTool, ToolInputError } from "../api";
-import { addDays, parseEnd, parseStart, todayInNz, monthsBetween } from "../dates";
+import { addDays, parseEnd, parseStart, monthsBetween } from "../dates";
+import { todayInNz } from "../../services/nzDateTime";
 import {
   DEMAND_GROUPS,
   DemandGroup,
@@ -12,11 +13,8 @@ import {
 import { Grouped, groupNodes, validateGroupBy } from "../grouping";
 import { DEFAULT_TOP, topSchema, unitFilterShape } from "../schemas";
 import { GroupedRow, toTable } from "../table";
-import {
-  DISPATCH_AGGREGATES_START,
-  getIsoWeek,
-  getMonthBounds,
-} from "../../services/dispatchAggregation/dispatchAggregation";
+import { getIsoWeek, getMonthBounds } from "../../services/dispatchAggregation/dispatchAggregation";
+import { DISPATCH_AGGREGATES_START } from "../../stores/dispatchDays";
 
 type Resolution = "annual" | "monthly" | "weekly" | "daily";
 type Metric = "generation" | "demand" | "hvdc";

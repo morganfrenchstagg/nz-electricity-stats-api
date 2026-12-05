@@ -2,17 +2,16 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 
 import { queueForReaggregation, syncDispatchAggregates } from "./syncDispatchAggregates";
+import { markSyncedThrough, readLiveDay, saveEmiDailyFile } from "../stores/dispatchDays";
+import { saveLiveDay } from "../testing/dispatchDays";
 
 const NODE = "ATI2201 ATI0";
 
-// stores a daily dispatch file with the node at a constant output, so it generates mw x 24 MWh that day
+// stores an EMI daily file with the node at a constant output, so it generates mw x 24 MWh that day
 async function storeDailyFile(date: string, mw: number) {
-  await env.dispatch.put(
-    "dispatch-" + date.replace(/-/g, ""),
-    JSON.stringify({
-      [`${date}T00:00:00`]: [{ p: NODE, g: `${mw}`, l: "0", c: "100" }],
-    }),
-  );
+  await saveEmiDailyFile(date, {
+    [`${date}T00:00:00`]: [{ p: NODE, g: `${mw}`, l: "0", c: "100" }],
+  });
 }
 
 const dataPoint = (from: string, to: string, mwh: number) => ({
@@ -40,7 +39,7 @@ describe("syncDispatchAggregates", () => {
     await storeDailyFile("2026-10-05", 10);
     await storeDailyFile("2026-10-06", 20);
     await storeDailyFile("2026-10-12", 5);
-    await env.dispatch_kv.put("latestDailySyncDate", "20261012");
+    await markSyncedThrough("2026-10-12");
 
     await syncDispatchAggregates();
 
@@ -65,7 +64,7 @@ describe("syncDispatchAggregates", () => {
   it("doesn't aggregate files the daily sync hasn't finished with", async () => {
     await storeDailyFile("2026-10-05", 10);
     await storeDailyFile("2026-10-06", 20);
-    await env.dispatch_kv.put("latestDailySyncDate", "20261005");
+    await markSyncedThrough("2026-10-05");
 
     await syncDispatchAggregates();
 
@@ -77,13 +76,13 @@ describe("syncDispatchAggregates", () => {
 
   it("only reads days after the last aggregated day on later runs", async () => {
     await storeDailyFile("2026-10-05", 10);
-    await env.dispatch_kv.put("latestDailySyncDate", "20261005");
+    await markSyncedThrough("2026-10-05");
     await syncDispatchAggregates();
 
     // a change to an already aggregated day isn't picked up unless it's queued for re-aggregation
     await storeDailyFile("2026-10-05", 99);
     await storeDailyFile("2026-10-06", 20);
-    await env.dispatch_kv.put("latestDailySyncDate", "20261006");
+    await markSyncedThrough("2026-10-06");
     await syncDispatchAggregates();
 
     expect(await getAggregate("aggregate-daily-2026-10")).toEqual({
@@ -98,12 +97,12 @@ describe("syncDispatchAggregates", () => {
   it("totals a week spanning two months from both months' daily files", async () => {
     // Wednesday 30 September
     await storeDailyFile("2026-09-30", 10);
-    await env.dispatch_kv.put("latestDailySyncDate", "20260930");
+    await markSyncedThrough("2026-09-30");
     await syncDispatchAggregates();
 
     // Thursday 1 October
     await storeDailyFile("2026-10-01", 20);
-    await env.dispatch_kv.put("latestDailySyncDate", "20261001");
+    await markSyncedThrough("2026-10-01");
     await syncDispatchAggregates();
 
     expect(await getAggregate("aggregate-daily-2026-09")).toEqual({
@@ -129,12 +128,12 @@ describe("syncDispatchAggregates", () => {
   it("recalculates queued days without moving the checkpoint backwards", async () => {
     await storeDailyFile("2026-10-05", 10);
     await storeDailyFile("2026-10-06", 20);
-    await env.dispatch_kv.put("latestDailySyncDate", "20261006");
+    await markSyncedThrough("2026-10-06");
     await syncDispatchAggregates();
 
     // EMI republished the 5th
     await storeDailyFile("2026-10-05", 30);
-    await queueForReaggregation(["20261005"]);
+    await queueForReaggregation(["2026-10-05"]);
     await syncDispatchAggregates();
 
     expect(await getAggregate("aggregate-daily-2026-10")).toEqual({
@@ -153,13 +152,13 @@ describe("syncDispatchAggregates", () => {
 
     vi.setSystemTime(new Date("2026-10-07T08:02:00Z"));
     await storeDailyFile("2026-10-06", 20);
-    await env.dispatch_kv.put("latestDailySyncDate", "20261006");
+    await markSyncedThrough("2026-10-06");
     await syncDispatchAggregates();
 
     // EMI republished the 6th later that day
     vi.setSystemTime(new Date("2026-10-07T15:02:00Z"));
     await storeDailyFile("2026-10-06", 30);
-    await queueForReaggregation(["20261006"]);
+    await queueForReaggregation(["2026-10-06"]);
     await syncDispatchAggregates();
 
     expect(await getLatest()).toEqual({
@@ -169,7 +168,7 @@ describe("syncDispatchAggregates", () => {
 
     vi.setSystemTime(new Date("2026-10-08T08:02:00Z"));
     await storeDailyFile("2026-10-07", 20);
-    await env.dispatch_kv.put("latestDailySyncDate", "20261007");
+    await markSyncedThrough("2026-10-07");
     await syncDispatchAggregates();
 
     expect(await getLatest()).toEqual({
@@ -181,7 +180,7 @@ describe("syncDispatchAggregates", () => {
   it("leaves the first, partial, day of dispatch files to metered generation", async () => {
     await storeDailyFile("2020-09-10", 10);
     await storeDailyFile("2020-09-11", 20);
-    await env.dispatch_kv.put("latestDailySyncDate", "20200911");
+    await markSyncedThrough("2020-09-11");
 
     await syncDispatchAggregates();
 
@@ -193,7 +192,7 @@ describe("syncDispatchAggregates", () => {
 
   it("skips queued days whose daily file no longer exists", async () => {
     await storeDailyFile("2026-10-06", 20);
-    await env.dispatch_kv.put("latestDailySyncDate", "20261006");
+    await markSyncedThrough("2026-10-06");
     await env.dispatch_kv.put("latestAggregatedDispatchDate", "2026-10-05");
     await env.dispatch_kv.put("dispatchDatesToReaggregate", JSON.stringify(["2026-10-04"]));
 
@@ -204,11 +203,54 @@ describe("syncDispatchAggregates", () => {
     });
     expect(await env.dispatch_kv.get("dispatchDatesToReaggregate")).toBe("[]");
   });
+
+  describe("the live days", () => {
+    const liveDay = (date: string) => ({
+      series: [NODE],
+      data: [[`${date}T00:00:00`, 10]],
+    });
+
+    it("deletes the ones it has aggregated EMI's daily files for", async () => {
+      for (const date of ["2026-10-05", "2026-10-06", "2026-10-07"]) {
+        await saveLiveDay(liveDay(date));
+      }
+      await storeDailyFile("2026-10-05", 10);
+      await storeDailyFile("2026-10-06", 20);
+      await markSyncedThrough("2026-10-05");
+
+      await syncDispatchAggregates();
+
+      expect(await readLiveDay("2026-10-05")).toBeNull();
+      // the 6th is kept until its file has been aggregated, as the aggregates use its live day until then
+      expect(await readLiveDay("2026-10-06")).not.toBeNull();
+      expect(await readLiveDay("2026-10-07")).not.toBeNull();
+    });
+
+    it("keeps an aggregated day that EMI's file hasn't replaced", async () => {
+      await saveLiveDay(liveDay("2026-10-06"));
+      await storeDailyFile("2026-10-07", 20);
+      await markSyncedThrough("2026-10-07");
+      await env.dispatch_kv.put("latestAggregatedDispatchDate", "2026-10-06");
+
+      await syncDispatchAggregates();
+
+      expect(await readLiveDay("2026-10-06")).not.toBeNull();
+    });
+
+    it("keeps every one before anything has been aggregated", async () => {
+      await saveLiveDay(liveDay("2026-10-05"));
+      await storeDailyFile("2026-10-05", 10);
+
+      await syncDispatchAggregates();
+
+      expect(await readLiveDay("2026-10-05")).not.toBeNull();
+    });
+  });
 });
 
 describe("queueForReaggregation", () => {
   it("does nothing before anything has been aggregated", async () => {
-    await queueForReaggregation(["20261005"]);
+    await queueForReaggregation(["2026-10-05"]);
 
     expect(await env.dispatch_kv.get("dispatchDatesToReaggregate")).toBeNull();
   });
@@ -216,7 +258,7 @@ describe("queueForReaggregation", () => {
   it("ignores days that haven't been aggregated yet", async () => {
     await env.dispatch_kv.put("latestAggregatedDispatchDate", "2026-10-06");
 
-    await queueForReaggregation(["20261007", "20261008"]);
+    await queueForReaggregation(["2026-10-07", "2026-10-08"]);
 
     expect(await env.dispatch_kv.get("dispatchDatesToReaggregate")).toBeNull();
   });
@@ -224,7 +266,7 @@ describe("queueForReaggregation", () => {
   it("ignores days aggregated from metered generation", async () => {
     await env.dispatch_kv.put("latestAggregatedDispatchDate", "2026-10-06");
 
-    await queueForReaggregation(["20200910", "20200911"]);
+    await queueForReaggregation(["2020-09-10", "2020-09-11"]);
 
     expect(await env.dispatch_kv.get("dispatchDatesToReaggregate")).toBe(
       JSON.stringify(["2020-09-11"]),
@@ -235,7 +277,7 @@ describe("queueForReaggregation", () => {
     await env.dispatch_kv.put("latestAggregatedDispatchDate", "2026-10-06");
     await env.dispatch_kv.put("dispatchDatesToReaggregate", JSON.stringify(["2026-10-05"]));
 
-    await queueForReaggregation(["20261005", "20261003", "20261007"]);
+    await queueForReaggregation(["2026-10-05", "2026-10-03", "2026-10-07"]);
 
     expect(await env.dispatch_kv.get("dispatchDatesToReaggregate")).toBe(
       JSON.stringify(["2026-10-03", "2026-10-05"]),

@@ -6,29 +6,37 @@ import {
   findStaleDataChanges,
   formatStaleDataMessage,
 } from "../services/staleData/staleData";
+import { getSyncedThrough } from "../stores/dispatchDays";
 
 const ONE_HOUR_IN_MS = 60 * 60 * 1000;
 
+// a source, and when its sync last got new data (ms since epoch), or undefined if it hasn't since it started recording it
+type CheckedSource = DataSource & { getUpdatedAt: () => Promise<number | undefined> };
+
+// when a sync whose checkpoint is the KV key, stored with CheckpointMetadata, last moved it
+const checkpointUpdatedAt = (key: string) => async () =>
+  (await env.dispatch_kv.getWithMetadata<CheckpointMetadata>(key)).metadata?.updatedAt;
+
 // EMI publishes a daily dispatch file and an offers file every day, so 2 days without one means either it's stopped
 // publishing them or the sync is failing
-const DATA_SOURCES: DataSource[] = [
+const DATA_SOURCES: CheckedSource[] = [
   {
     id: "rtd",
     name: "real time dispatch data",
-    checkpointKey: "latestDispatchTime",
     maxAgeMs: ONE_HOUR_IN_MS,
+    getUpdatedAt: checkpointUpdatedAt("latestDispatchTime"),
   },
   {
     id: "dailyDispatch",
     name: "daily dispatch files",
-    checkpointKey: "latestDailySyncDate",
     maxAgeMs: 48 * ONE_HOUR_IN_MS,
+    getUpdatedAt: async () => (await getSyncedThrough())?.updatedAt,
   },
   {
     id: "offers",
     name: "offer files",
-    checkpointKey: "latestSyncedOffers",
     maxAgeMs: 48 * ONE_HOUR_IN_MS,
+    getUpdatedAt: checkpointUpdatedAt("latestSyncedOffers"),
   },
 ];
 
@@ -41,12 +49,10 @@ export async function checkForStaleData() {
 
   const [statuses, previousAlerts] = await Promise.all([
     Promise.all(
-      DATA_SOURCES.map(async (source) => {
-        const { metadata } = await env.dispatch_kv.getWithMetadata<CheckpointMetadata>(
-          source.checkpointKey,
-        );
-        return { ...source, updatedAt: metadata?.updatedAt };
-      }),
+      DATA_SOURCES.map(async ({ getUpdatedAt, ...source }) => ({
+        ...source,
+        updatedAt: await getUpdatedAt(),
+      })),
     ),
     env.dispatch_kv.get(STALE_DATA_ALERTS_KEY),
   ]);

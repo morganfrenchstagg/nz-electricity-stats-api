@@ -9,7 +9,7 @@ import { outage, rtd } from "./testing/fixtures";
 import { LATEST_AGGREGATED_DATE_KEY } from "./sync/syncDispatchAggregates";
 import { getAggregateKey } from "./services/dispatchAggregation/dispatchAggregation";
 import { HVDC_AGGREGATE_PREFIX } from "./services/hvdc/hvdc";
-import { METERED_DAY_PREFIX } from "./services/meteredGeneration/meteredGeneration";
+import { saveEmiDailyFile, saveLiveInterval, saveMeteredDay } from "./stores/dispatchDays";
 
 // the routes that aren't part of the REST API: health checks, the MCP server (its tools are described by MCP itself),
 // and the docs
@@ -121,51 +121,32 @@ describe("documented responses", () => {
   });
 
   it("/v1/dispatch/{date}", async () => {
-    await env.dispatch.put(
-      "dispatch-20261012",
-      JSON.stringify({
-        "2026-10-12T00:00:00": [
-          { p: "ATI2201 ATI0", g: 50, l: 0, c: 120.5 },
-          { p: "ALB0331", g: 0, l: 20, c: 130 },
-        ],
-      }),
-    );
+    await saveEmiDailyFile("2026-10-12", {
+      "2026-10-12T00:00:00": [
+        { p: "ATI2201 ATI0", g: 50, l: 0, c: 120.5 },
+        { p: "ALB0331", g: 0, l: 20, c: 130 },
+      ],
+    });
 
     await expectDocumentedResponse("/v1/dispatch/2026-10-12", "/v1/dispatch/{date}");
   });
 
   it("/v1/dispatch/{date} from metered data, without prices", async () => {
-    await env.dispatch.put(
-      `${METERED_DAY_PREFIX}20100101`,
-      JSON.stringify({ "2010-01-01T00:00:00": [{ p: "ATI2201 ATI0", g: 50, l: 0 }] }),
-    );
+    await saveMeteredDay("2010-01-01", {
+      "2010-01-01T00:00:00": [{ p: "ATI2201 ATI0", g: 50, l: 0 }],
+    });
 
     await expectDocumentedResponse("/v1/dispatch/2010-01-01", "/v1/dispatch/{date}");
   });
 
   it("/v1/dispatch/{date} from the live dispatch, before EMI has published it", async () => {
-    await env.dispatch.put(
-      "live-dispatch-20261014",
-      JSON.stringify({
-        series: ["ATI2201 ATI0", "ALB0331"],
-        data: [["2026-10-14T22:00:00", 50, -20]],
-        pricing: [["2026-10-14T22:00:00", 120.5, 130]],
-      }),
-    );
+    await saveLiveInterval([rtd("ATI2201 ATI0", 50, 0, 120.5), rtd("ALB0331", 0, 20, 130)]);
 
     await expectDocumentedResponse("/v1/dispatch/2026-10-14", "/v1/dispatch/{date}");
   });
 
   it("/v1/dispatch/{date} since an interval, from the live dispatch's tail", async () => {
-    await env.dispatch.put(
-      "live-dispatch-tail",
-      JSON.stringify({
-        date: "2026-10-14",
-        series: ["ATI2201 ATI0", "ALB0331"],
-        data: [["2026-10-14T22:00:00", 50, -20]],
-        pricing: [["2026-10-14T22:00:00", 120.5, 130]],
-      }),
-    );
+    await saveLiveInterval([rtd("ATI2201 ATI0", 50, 0, 120.5), rtd("ALB0331", 0, 20, 130)]);
 
     await expectDocumentedResponse("/v1/dispatch/2026-10-14?since=21:55:00", "/v1/dispatch/{date}");
   });
@@ -176,6 +157,10 @@ describe("documented responses", () => {
       "/v1/dispatch/{date}",
       400,
     );
+  });
+
+  it("/v1/dispatch/{date} with an invalid date", async () => {
+    await expectDocumentedResponse("/v1/dispatch/2026-10", "/v1/dispatch/{date}", 400);
   });
 
   it("/v1/dispatch/{date} with no data", async () => {

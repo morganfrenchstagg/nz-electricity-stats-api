@@ -1,7 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { ApiClient, round, runTool, ToolInputError } from "../api";
-import { parseStart, todayInNz } from "../dates";
+import { parseStart } from "../dates";
+import { todayInNz } from "../../services/nzDateTime";
 import { getDispatchDay, getIntervalMinutes, resolvePriceNode, toBucket } from "../dispatchDay";
 import { groupNodes, Metric, validateGroupBy } from "../grouping";
 import {

@@ -61,7 +61,3 @@ export function parseNzTime(time: string): number {
   const guess = asUtc - getNzOffsetMinutes(asUtc) * 60000;
   return asUtc - getNzOffsetMinutes(guess) * 60000;
 }
-
-export function todayInNz(now = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Auckland" }).format(now);
-}

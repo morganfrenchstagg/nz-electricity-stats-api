@@ -1,7 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { round, runTool, ToolInputError } from "../api";
-import { parseEnd, parseStart, todayInNz } from "../dates";
+import { parseEnd, parseStart } from "../dates";
+import { todayInNz } from "../../services/nzDateTime";
 import {
   GENERATION_GROUPS,
   GenerationGroup,

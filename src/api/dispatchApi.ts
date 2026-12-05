@@ -8,23 +8,16 @@ import { getSubstations } from "../clients/substations";
 import { mapBySiteCode } from "../services/rtdMapping/mapBySiteCode";
 import { getGenerators } from "../clients/generators";
 import { mapByPointOfConnectionCode } from "../services/rtdMapping/mapByPointOfConnectionCode";
-import { filterTimeseriesSince, liveTailCovers } from "../services/timeseries/timeseries";
-import { todayInNz } from "../mcp/dates";
 import { getOutageListFromCache } from "../clients/pocpApi";
-import { HistoricalDispatchRecord } from "../models/historicalDispatchRecord";
 import { getServiceUnavailableResponse, ONE_DAY_IN_SECONDS } from "../utilities/utilities";
 import { RealTimeDispatch } from "../models/realTimeDispatch";
-import { getNZDateTime } from "../services/nzDateTime";
-import { Timeseries } from "../models/timeseries";
-import { MeteredGenerationRecord } from "../models/meteredGenerationRecord";
-import { METERED_DAY_PREFIX } from "../services/meteredGeneration/meteredGeneration";
-import { DISPATCH_AGGREGATES_START } from "../services/dispatchAggregation/dispatchAggregation";
+import { getNZDateTime, todayInNz, toIsoDate } from "../services/nzDateTime";
 import { HvdcTimeseries } from "../models/hvdc";
 import { EM6_HVDC_DAY_PREFIX } from "../sync/syncHvdc";
 import { METERED_HVDC_DAY_PREFIX } from "../sync/syncHvdcHistory";
 import { mergeHvdcDays } from "../services/hvdc/hvdc";
 import { edgeCache } from "../utilities/edgeCache";
-import { readLiveDay, readLiveTail } from "../sync/liveDispatchStore";
+import { DispatchDay, readDispatchDay } from "../stores/dispatchDays";
 import { createApi, json, message } from "../openapi";
 import {
   GeneratorSchema,
@@ -138,9 +131,11 @@ const DEFAULT_MAX_AGE = 30;
 // a past day's live dispatch only changes when EMI's file replaces it, which the hourly sync checks for
 const PAST_LIVE_DAY_MAX_AGE = 300;
 
-// until the interval after the latest one should be available, or <= 0 once it's due
-function secondsUntilNextInterval(latestTimestamp: string): number {
-  const nextDate = new Date(new Date(latestTimestamp).getTime() + 6 * 1000 * 60); // 6 minutes later (5 min + 1)
+// until the interval after the latest one should be available (a minute after it ends), or <= 0 once it's due
+function secondsUntilNextInterval(latestTimestamp: string, intervalMinutes: number): number {
+  const nextDate = new Date(
+    new Date(latestTimestamp).getTime() + (intervalMinutes + 1) * 1000 * 60,
+  );
   return (nextDate.getTime() - getNZDateTime().getTime()) / 1000;
 }
 
@@ -247,6 +242,9 @@ app.openapi(latestRoute, async (c) => {
   );
 });
 
+// e.g. 2026-10-14 or 20261014
+const DATE_FORMAT = /^\d{4}-?\d{2}-?\d{2}$/;
+
 // /v1/dispatch/:date's since is a time of day, as the date is already in the path, e.g. 21:55:00 or 21:55
 const TIME_OF_DAY_FORMAT = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 
@@ -263,11 +261,8 @@ const timeOfDaySinceQuery = z.object({
     }),
 });
 
-// a day's dispatch by interval, or its metered generation and load by trading period for the days the aggregates take
-// from metered data (including the first, partial, day of dispatch files). each falls back to the other, e.g. while
-// the metered data is still being backfilled. days EMI hasn't published yet are the live dispatch's intervals so far.
-// the HVDC's half hours are returned with it as hvdc. ?since= (a time of day) only returns the intervals after it, for
-// clients polling today's for new ones
+// a dispatch day, from whichever source has it (see readDispatchDay), with the HVDC's half hours as hvdc. ?since= (a
+// time of day) only returns the intervals after it, for clients polling today's for new ones
 const dayRoute = createRoute({
   method: "get",
   path: "/{date}",
@@ -286,6 +281,7 @@ const dayRoute = createRoute({
     params: z.object({
       date: z
         .string()
+        .regex(DATE_FORMAT, "Invalid date, expected an NZ day like 2026-10-14 or 20261014")
         .openapi({ description: "An NZ day, as YYYY-MM-DD or YYYYMMDD", example: "2026-10-14" }),
     }),
     query: timeOfDaySinceQuery,
@@ -315,87 +311,42 @@ const dayRoute = createRoute({
         })
         .openapi("DayDispatch"),
     ),
-    400: message("since isn't an NZ time of day like 21:55:00"),
+    400: message(
+      "The date isn't YYYY-MM-DD or YYYYMMDD, or since isn't an NZ time of day like 21:55:00",
+    ),
     404: message("No data for this date"),
   },
 });
 
 app.openapi(dayRoute, async (c) => {
-  const date = c.req.valid("param").date.replace(/-/g, "");
-  const sinceTime = c.req.valid("query").since;
-  // compared with the rows' timestamps, e.g. 2026-10-14T21:55:00
-  const since =
-    sinceTime && `${toIsoDate(date)}T${sinceTime.length === 5 ? `${sinceTime}:00` : sinceTime}`;
+  const date = toIsoDate(c.req.valid("param").date);
+  const since = c.req.valid("query").since;
   const today = todayInNz();
-  if (toIsoDate(date) > today) {
+  if (date > today) {
     return c.json({ message: "No data for this date" }, 404);
   }
 
-  const [day, hvdc] = await Promise.all([getDay(date, today, since), getHvdcDay(date)]);
+  const [day, hvdc] = await Promise.all([
+    // compared with the rows' times, so it has its seconds, e.g. 21:55:00
+    readDispatchDay(date, since && (since.length === 5 ? `${since}:00` : since)),
+    getHvdcDay(date.replace(/-/g, "")),
+  ]);
   if (!day) {
     return c.json({ message: "No data for this date" }, 404);
   }
-  return c.json({ ...day.timeseries, hvdc, live: day.live }, 200, {
-    "Cache-Control": `max-age=${day.maxAge}`,
+  return c.json({ ...day.timeseries, hvdc, live: day.source === "liveDay" }, 200, {
+    "Cache-Control": `max-age=${getMaxAge(day, date === today)}`,
   });
 });
 
-type Day = { timeseries: Timeseries; live: boolean; maxAge: number };
-
-// date is like 20261008, and today like 2026-10-08
-async function getDay(date: string, today: string, since?: string): Promise<Day | null> {
-  // EMI publishes each day's file the day after, so today's is only ever the live dispatch's
-  if (toIsoDate(date) < today) {
-    const file = await getPublishedDay(date);
-    if (file) {
-      const intervals = (await file.json()) as Record<
-        string,
-        (HistoricalDispatchRecord | MeteredGenerationRecord)[]
-      >;
-      const timeseries = toDayTimeseries(intervals);
-      return {
-        timeseries: since ? filterTimeseriesSince(timeseries, since) : timeseries,
-        live: false,
-        maxAge: ONE_DAY_IN_SECONDS,
-      };
-    }
+// a live day is cached until its next interval is due, then briefly, as today's could get it at any moment. EMI's daily
+// files and the metered days only change when they're republished
+function getMaxAge(day: DispatchDay, isToday: boolean): number {
+  if (day.source !== "liveDay") {
+    return ONE_DAY_IN_SECONDS;
   }
-  return getLiveDay(toIsoDate(date), today, since);
-}
-
-// EMI's daily dispatch file, or the metered generation for the days before it
-function getPublishedDay(date: string): Promise<R2ObjectBody | null> {
-  const keys =
-    date < DISPATCH_AGGREGATES_START.replace(/-/g, "")
-      ? [METERED_DAY_PREFIX + date, `dispatch-${date}`]
-      : [`dispatch-${date}`, METERED_DAY_PREFIX + date];
-  return env.dispatch.get(keys[0]).then((file) => file ?? env.dispatch.get(keys[1]));
-}
-
-// the intervals so far on a day EMI hasn't published its file for yet (today, and yesterday until EMI does), from the
-// live dispatch. clients polling for the intervals since the latest one they have are answered from its tail, so they
-// don't need the whole day read. day is like 2026-10-08
-async function getLiveDay(day: string, today: string, since?: string): Promise<Day | null> {
-  const tail = since ? await readLiveTail() : null;
-  const live = since && tail && liveTailCovers(tail, day, since) ? tail : await readLiveDay(day);
-  if (!live || live.data.length === 0) {
-    return null;
-  }
-
-  // cached until the next interval is due, then briefly, as today's could get it at any moment
-  const seconds = secondsUntilNextInterval(live.data[live.data.length - 1][0]);
-  return {
-    timeseries: since
-      ? filterTimeseriesSince(live, since)
-      : { series: live.series, data: live.data, pricing: live.pricing },
-    live: true,
-    maxAge: seconds > 0 ? seconds : day === today ? DEFAULT_MAX_AGE : PAST_LIVE_DAY_MAX_AGE,
-  };
-}
-
-// e.g. 20261008 => 2026-10-08
-function toIsoDate(date: string): string {
-  return `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6, 8)}`;
+  const seconds = secondsUntilNextInterval(day.latestInterval!, day.intervalMinutes);
+  return seconds > 0 ? seconds : isToday ? DEFAULT_MAX_AGE : PAST_LIVE_DAY_MAX_AGE;
 }
 
 // date is in the format 20261008
@@ -407,36 +358,6 @@ async function getHvdcDay(date: string): Promise<HvdcTimeseries> {
     }),
   );
   return mergeHvdcDays(metered, em6);
-}
-
-// the daily files leave out most nodes while they're at 0MW generation and load, so a node missing from an interval
-// is 0 rather than unknown. intervals missing from the file entirely are still left out. metered data has no prices,
-// so its prices are all null
-function toDayTimeseries(
-  intervals: Record<string, (HistoricalDispatchRecord | MeteredGenerationRecord)[]>,
-): Timeseries {
-  const series = [
-    ...new Set(Object.values(intervals).flatMap((records) => records.map((record) => record.p))),
-  ];
-  const columns = new Map(series.map((node, index) => [node, index + 1]));
-
-  const data = [] as (string | number)[][];
-  const pricing = [] as (string | number | null)[][];
-
-  for (const timestamp in intervals) {
-    const dataRow: (string | number)[] = [timestamp, ...series.map(() => 0)];
-    const priceRow: (string | number | null)[] = [timestamp, ...series.map(() => null)];
-
-    for (const record of intervals[timestamp]) {
-      dataRow[columns.get(record.p)!] = +record.g - +record.l;
-      priceRow[columns.get(record.p)!] = "c" in record ? +record.c : null;
-    }
-
-    data.push(dataRow);
-    pricing.push(priceRow);
-  }
-
-  return { series, data, pricing };
 }
 
 export default app;

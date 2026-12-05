@@ -13,6 +13,13 @@ import {
   EMI_DATASETS_LISTING_URL,
   emiBlobListing,
 } from "../testing/fixtures";
+import { readDispatchDay, saveMeteredDay } from "../stores/dispatchDays";
+
+// the days the sync saves as metered days
+vi.mock("../stores/dispatchDays", async (importOriginal) => {
+  const store = await importOriginal<typeof import("../stores/dispatchDays")>();
+  return { ...store, saveMeteredDay: vi.fn(store.saveMeteredDay) };
+});
 
 const FOLDERS: Record<MeteredDataset, string> = {
   Generation_MD: "Datasets/Wholesale/Generation/Generation_MD/",
@@ -155,13 +162,15 @@ describe("syncMeteredGeneration", () => {
 
     await syncMeteredGeneration(codes);
 
-    const day = (await getAggregate("metered-19970801")) as Record<string, unknown>;
-    expect(Object.keys(day)).toHaveLength(48);
-    expect(day["1997-08-01T00:00:00"]).toEqual([{ p: NODE, g: 10, l: 0 }]);
-    expect(day["1997-08-01T23:30:00"]).toEqual([{ p: NODE, g: 10, l: 0 }]);
-    expect(
-      ((await getAggregate("metered-19970802")) as Record<string, unknown>)["1997-08-02T12:00:00"],
-    ).toEqual([{ p: NODE, g: 20, l: 0 }]);
+    const day = await readDispatchDay("1997-08-01");
+    expect(day).toMatchObject({ source: "meteredDay", timeseries: { series: [NODE] } });
+    expect(day!.timeseries.data).toHaveLength(48);
+    expect(day!.timeseries.data[0]).toEqual(["1997-08-01T00:00:00", 10]);
+    expect(day!.timeseries.data[47]).toEqual(["1997-08-01T23:30:00", 10]);
+    expect((await readDispatchDay("1997-08-02"))!.timeseries.data[24]).toEqual([
+      "1997-08-02T12:00:00",
+      20,
+    ]);
   });
 
   it("stops at the day before the dispatch aggregates start, and adds to that month's dispatch days", async () => {
@@ -170,6 +179,7 @@ describe("syncMeteredGeneration", () => {
       "aggregate-daily-2020-09",
       JSON.stringify({ data: [day("2020-09-10", 999), day("2020-09-11", 100)] }),
     );
+    vi.mocked(saveMeteredDay).mockClear();
     const requests = mockEmi([
       { month: "202009", days: ["2020-09-10", "2020-09-11"] },
       { month: "202010" },
@@ -184,8 +194,8 @@ describe("syncMeteredGeneration", () => {
     expect(await getAggregate("aggregate-monthly-2020")).toEqual({
       data: [dataPoint("2020-09-01", "2020-09-30", 340)],
     });
-    expect(await env.dispatch.get("metered-20200910")).not.toBeNull();
-    expect(await env.dispatch.get("metered-20200911")).toBeNull();
+    expect(vi.mocked(saveMeteredDay).mock.calls.map(([date]) => date)).toEqual(["2020-09-10"]);
+    expect(await readDispatchDay("2020-09-10")).toMatchObject({ source: "meteredDay" });
   });
 
   it("week totals span months aggregated in different runs", async () => {
@@ -348,15 +358,9 @@ describe("syncMeteredGeneration", () => {
           nodes: { [NODE]: { g: 240, l: 0 }, [COBB]: { g: 120, l: 0 }, STK0661: { g: 0, l: 120 } },
         })),
       });
-      expect(
-        ((await getAggregate("metered-20150201")) as Record<string, unknown>)[
-          "2015-02-01T00:00:00"
-        ],
-      ).toEqual([
-        { p: NODE, g: 10, l: 0 },
-        { p: COBB, g: 5, l: 0 },
-        { p: "STK0661", g: 0, l: 5 },
-      ]);
+      const { timeseries } = (await readDispatchDay("2015-02-01"))!;
+      expect(timeseries.series).toEqual([NODE, COBB, "STK0661"]);
+      expect(timeseries.data[0]).toEqual(["2015-02-01T00:00:00", 10, 5, -5]);
     });
 
     it("only downloads their files for the months they're listed for", async () => {
@@ -514,14 +518,9 @@ describe("syncMeteredGeneration", () => {
           },
         ],
       });
-      expect(
-        ((await getAggregate("metered-20011001")) as Record<string, unknown>)[
-          "2001-10-01T00:00:00"
-        ],
-      ).toEqual([
-        { p: NODE, g: 10, l: 0 },
-        { p: LOAD, g: 0, l: 40 },
-      ]);
+      const { timeseries } = (await readDispatchDay("2001-10-01"))!;
+      expect(timeseries.series).toEqual([NODE, LOAD]);
+      expect(timeseries.data[0]).toEqual(["2001-10-01T00:00:00", 10, -40]);
     });
 
     it("downloads their files for every month, as far back as each goes", async () => {

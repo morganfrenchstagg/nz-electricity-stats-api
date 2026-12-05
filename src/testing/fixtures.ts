@@ -165,3 +165,70 @@ export function mockEmiOffers(
     },
   });
 }
+
+export const EMI_DISPATCH_FOLDER = "Datasets/Wholesale/DispatchAndPricing/NodalPricesAndVolumes/";
+export const EMI_DISPATCH_HEADER =
+  "TradingDate,TradingPeriod,IntervalDateTime,PointOfConnectionCode,UnitCode,DollarsPerMegawattHour,LoadMegawatts,InitialMegawatts,GenerationMegawatts";
+
+export type EmiDispatchFile = {
+  date: string; // YYYYMMDD, as EMI names its files
+  rows?: string[];
+  lastModified?: string;
+  status?: number;
+};
+
+export const emiDispatchBlobName = (date: string) =>
+  `${EMI_DISPATCH_FOLDER}${date.slice(0, 4)}/${date}_DispatchNodalPricesAndVolumes.csv`;
+
+// a row of EMI's daily dispatch files. interval is e.g. 2026-10-12T00:05. initial is the MW at the start of the
+// interval, generation what it was dispatched to
+export const emiDispatchRow = (
+  interval: string,
+  pointOfConnection: string,
+  unit: string,
+  price: number,
+  load: number,
+  initial: number,
+  generation = initial,
+) =>
+  `${interval.slice(0, 10)},1,${interval}:00.000+13:00,${pointOfConnection},${unit},${price},${load},${initial},${generation}`;
+
+// EMI's daily dispatch files (the NodalPricesAndVolumes dataset), listed by the folder asked for. a file without rows
+// has one, for Ātiamuri at midnight
+export function mockEmiDispatchFiles(
+  files: EmiDispatchFile[],
+  { otherBlobs = [] as ListedBlob[], onDownload = () => {} } = {},
+) {
+  return mockFetch({
+    [EMI_DATASETS_LISTING_URL]: (request) =>
+      emiBlobListing(
+        [
+          ...files.map((file) => ({
+            name: emiDispatchBlobName(file.date),
+            lastModified: file.lastModified,
+          })),
+          ...otherBlobs,
+        ].filter((blob) => blob.name.startsWith(new URL(request.url).searchParams.get("prefix")!)),
+      ),
+    [EMI_DATASETS_FILES_URL]: (request) => {
+      onDownload();
+      const file = files.find(
+        (file) => request.url === EMI_DATASETS_FILES_URL + emiDispatchBlobName(file.date),
+      )!;
+      if (file.status) {
+        return new Response("", { status: file.status });
+      }
+      const rows = file.rows ?? [
+        emiDispatchRow(
+          `${file.date.slice(0, 4)}-${file.date.slice(4, 6)}-${file.date.slice(6)}T00:00`,
+          "ATI2201",
+          "ATI0",
+          100,
+          0,
+          50,
+        ),
+      ];
+      return streamedResponse([EMI_DISPATCH_HEADER, ...rows].join("\r\n") + "\r\n");
+    },
+  });
+}

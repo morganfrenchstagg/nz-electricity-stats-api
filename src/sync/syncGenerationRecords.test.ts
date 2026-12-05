@@ -4,10 +4,11 @@ import { describe, expect, it } from "vitest";
 import { checkForNewGenerationRecords, syncGenerationRecords } from "./syncGenerationRecords";
 import { mockFetch } from "../testing/fetchMock";
 import { rtd } from "../testing/fixtures";
+import { markSyncedThrough, saveEmiDailyFile } from "../stores/dispatchDays";
 
 const ATIAMURI = "ATI2201 ATI0";
 
-// stores a daily dispatch file with Ātiamuri at the given output in each interval (e.g. 18:00 => 80)
+// stores an EMI daily file with Ātiamuri at the given output in each interval (e.g. 18:00 => 80)
 async function storeDailyFile(date: string, outputByTime: Record<string, number>) {
   const intervals = Object.fromEntries(
     Object.entries(outputByTime).map(([time, mw]) => [
@@ -15,7 +16,7 @@ async function storeDailyFile(date: string, outputByTime: Record<string, number>
       [{ p: ATIAMURI, g: `${mw}`, l: "0", c: "100" }],
     ]),
   );
-  await env.dispatch.put("dispatch-" + date.replace(/-/g, ""), JSON.stringify(intervals));
+  await saveEmiDailyFile(date, intervals);
 }
 
 async function getKvJson(key: string) {
@@ -36,7 +37,7 @@ describe("syncGenerationRecords", () => {
     await storeDailyFile("2026-10-05", { "18:00": 80, "18:05": 82 });
     await storeDailyFile("2026-10-06", { "12:00": 81 });
     await storeDailyFile("2026-10-07", { "12:00": 84 });
-    await env.dispatch_kv.put("latestDailySyncDate", "20261006");
+    await markSyncedThrough("2026-10-06");
 
     await syncGenerationRecords();
 
@@ -49,13 +50,13 @@ describe("syncGenerationRecords", () => {
   it("carries on from the last file it read on later runs", async () => {
     await storeDailyFile("2026-10-05", { "18:00": 80 });
     await storeDailyFile("2026-10-06", { "18:00": 70 });
-    await env.dispatch_kv.put("latestDailySyncDate", "20261006");
+    await markSyncedThrough("2026-10-06");
     await syncGenerationRecords();
 
     // a change to a file that's already been read isn't picked up
     await storeDailyFile("2026-10-05", { "18:00": 99 });
     await storeDailyFile("2026-10-07", { "18:00": 75 });
-    await env.dispatch_kv.put("latestDailySyncDate", "20261007");
+    await markSyncedThrough("2026-10-07");
     await syncGenerationRecords();
 
     expect(await getKvJson("historicalGenerationRecords")).toEqual({

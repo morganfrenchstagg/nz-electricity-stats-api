@@ -3,9 +3,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { requestWorker } from "../testing/requestWorker";
 import { mockFetch } from "../testing/fetchMock";
-import { EMI_RTD_URL, HVDC_TIMESERIES, outage, rtd } from "../testing/fixtures";
+import {
+  EMI_RTD_URL,
+  emiDispatchRow,
+  HVDC_TIMESERIES,
+  mockEmiDispatchFiles,
+  outage,
+  rtd,
+} from "../testing/fixtures";
 import { getSubstations } from "../clients/substations";
 import { getGenerators } from "../clients/generators";
+import { saveEmiDailyFile, saveLiveInterval, saveMeteredDay } from "../stores/dispatchDays";
+import { saveLiveDay } from "../testing/dispatchDays";
+import { syncDailyDispatch } from "../sync/syncDailyDispatch";
 
 const latestDispatch = [rtd("ATI2201 ATI0", 50, 0, 120.5), rtd("ALB0331", 0, 20, 130)];
 
@@ -118,16 +128,13 @@ describe("dispatch api", () => {
 
   describe("GET /v1/dispatch/:date", () => {
     beforeEach(async () => {
-      await env.dispatch.put(
-        "dispatch-20261012",
-        JSON.stringify({
-          "2026-10-12T00:00:00": [
-            { p: "ATI2201 ATI0", g: "50", l: "0", c: "120.5" },
-            { p: "ALB0331", g: "0", l: "20", c: "130" },
-          ],
-          "2026-10-12T00:05:00": [{ p: "ATI2201 ATI0", g: "52", l: "0", c: "118" }],
-        }),
-      );
+      await saveEmiDailyFile("2026-10-12", {
+        "2026-10-12T00:00:00": [
+          { p: "ATI2201 ATI0", g: 50, l: 0, c: 120.5 },
+          { p: "ALB0331", g: 0, l: 20, c: 130 },
+        ],
+        "2026-10-12T00:05:00": [{ p: "ATI2201 ATI0", g: 52, l: 0, c: 118 }],
+      });
     });
 
     it("returns the day's dispatch as a timeseries, with nodes missing from an interval at 0MW", async () => {
@@ -150,20 +157,17 @@ describe("dispatch api", () => {
     });
 
     it("returns a day's metered generation and load by trading period before the daily dispatch files begin, without prices", async () => {
-      await env.dispatch.put(
-        "metered-19970801",
-        JSON.stringify({
-          "1997-08-01T00:00:00": [
-            { p: "ATI2201 ATI0", g: 50, l: 0 },
-            { p: "HLY2201 huntly_1_4", g: 700.5, l: 0 },
-            { p: "ABY0111", g: 0, l: 2.2 },
-          ],
-          "1997-08-01T00:30:00": [
-            { p: "ATI2201 ATI0", g: 0, l: 0.4 },
-            { p: "ABY0111", g: 0, l: 2.4 },
-          ],
-        }),
-      );
+      await saveMeteredDay("1997-08-01", {
+        "1997-08-01T00:00:00": [
+          { p: "ATI2201 ATI0", g: 50, l: 0 },
+          { p: "HLY2201 huntly_1_4", g: 700.5, l: 0 },
+          { p: "ABY0111", g: 0, l: 2.2 },
+        ],
+        "1997-08-01T00:30:00": [
+          { p: "ATI2201 ATI0", g: 0, l: 0.4 },
+          { p: "ABY0111", g: 0, l: 2.4 },
+        ],
+      });
 
       const { response, json } = await getJson("/v1/dispatch/1997-08-01");
 
@@ -181,41 +185,6 @@ describe("dispatch api", () => {
         live: false,
       });
       expect(response.headers.get("Cache-Control")).toBe("max-age=86400");
-    });
-
-    it("prefers a day's dispatch to its metered generation once the dispatch aggregates start", async () => {
-      await env.dispatch.put(
-        "metered-20261012",
-        JSON.stringify({ "2026-10-12T00:00:00": [{ p: "ATI2201 ATI0", g: 1, l: 0 }] }),
-      );
-
-      const { json } = await getJson("/v1/dispatch/2026-10-12");
-
-      expect((json as { data: unknown[] }).data[0]).toEqual(["2026-10-12T00:00:00", 50, -20]);
-    });
-
-    describe("the first, partial, day of dispatch files", () => {
-      const dispatch = {
-        "2020-09-10T09:35:00": [{ p: "ATI2201 ATI0", g: "50", l: "0", c: "100" }],
-      };
-      const metered = { "2020-09-10T00:00:00": [{ p: "ATI2201 ATI0", g: 40, l: 0 }] };
-
-      it("uses its metered generation, as its aggregates do", async () => {
-        await env.dispatch.put("dispatch-20200910", JSON.stringify(dispatch));
-        await env.dispatch.put("metered-20200910", JSON.stringify(metered));
-
-        const { json } = await getJson("/v1/dispatch/2020-09-10");
-
-        expect((json as { data: unknown[] }).data).toEqual([["2020-09-10T00:00:00", 40]]);
-      });
-
-      it("uses its dispatch until its metered generation has been backfilled", async () => {
-        await env.dispatch.put("dispatch-20200910", JSON.stringify(dispatch));
-
-        const { json } = await getJson("/v1/dispatch/20200910");
-
-        expect((json as { data: unknown[] }).data).toEqual([["2020-09-10T09:35:00", 50]]);
-      });
     });
 
     it("accepts dates without dashes", async () => {
@@ -244,8 +213,8 @@ describe("dispatch api", () => {
       };
 
       beforeEach(async () => {
-        await env.dispatch.put("live-dispatch-20261013", JSON.stringify(yesterday));
-        await env.dispatch.put("live-dispatch-20261014", JSON.stringify(today));
+        await saveLiveDay(yesterday);
+        await saveLiveDay(today);
       });
 
       it("returns today's intervals so far from the live dispatch, cached until the next interval should be available", async () => {
@@ -263,15 +232,6 @@ describe("dispatch api", () => {
         });
         // the next interval is expected by 22:06, 5 minutes from now
         expect(response.headers.get("Cache-Control")).toBe("max-age=300");
-      });
-
-      it("only reads the live dispatch for today, as EMI publishes each day's file the day after", async () => {
-        const get = vi.spyOn(env.dispatch, "get");
-
-        await getJson("/v1/dispatch/2026-10-14");
-
-        expect(get).not.toHaveBeenCalledWith("dispatch-20261014");
-        expect(get).not.toHaveBeenCalledWith("metered-20261014");
       });
 
       it("caches today briefly once its next interval is overdue", async () => {
@@ -294,7 +254,6 @@ describe("dispatch api", () => {
       it("caches yesterday only until the next interval is due, just after midnight", async () => {
         // 00:00 on the 14th, 5 minutes after yesterday's last interval
         vi.setSystemTime(new Date("2026-10-13T11:00:00Z"));
-        await env.dispatch.delete("live-dispatch-20261014");
 
         const { response } = await getJson("/v1/dispatch/2026-10-13");
 
@@ -302,15 +261,38 @@ describe("dispatch api", () => {
       });
 
       it("prefers EMI's file once it's published", async () => {
-        await env.dispatch.put(
-          "dispatch-20261013",
-          JSON.stringify({ "2026-10-13T00:00:00": [{ p: "ATI2201 ATI0", g: 5, l: 0, c: 1 }] }),
-        );
+        await saveEmiDailyFile("2026-10-13", {
+          "2026-10-13T00:00:00": [{ p: "ATI2201 ATI0", g: 5, l: 0, c: 1 }],
+        });
 
         const { response, json } = await getJson("/v1/dispatch/2026-10-13");
 
         expect(json.data).toEqual([["2026-10-13T00:00:00", 5]]);
         expect(json.live).toBe(false);
+        expect(response.headers.get("Cache-Control")).toBe("max-age=86400");
+      });
+
+      it("returns EMI's file once the daily sync has stored it", async () => {
+        mockEmiDispatchFiles([
+          {
+            date: "20261013",
+            rows: [
+              emiDispatchRow("2026-10-13T00:00", "ATI2201", "ATI0", 100, 0, 45, 47),
+              emiDispatchRow("2026-10-13T00:00", "ALB0331", "N/A", 105, 16, 0),
+            ],
+          },
+        ]);
+        await syncDailyDispatch();
+
+        const { response, json } = await getJson("/v1/dispatch/2026-10-13");
+
+        expect(json).toEqual({
+          series: ["ATI2201 ATI0", "ALB0331"],
+          data: [["2026-10-13T00:00:00", 45, -16]],
+          pricing: [["2026-10-13T00:00:00", 100, 105]],
+          hvdc: { series: [], data: [] },
+          live: false,
+        });
         expect(response.headers.get("Cache-Control")).toBe("max-age=86400");
       });
 
@@ -331,14 +313,10 @@ describe("dispatch api", () => {
 
       it("doesn't keep today in the edge cache past the next interval", async () => {
         await (await requestWorker("/v1/dispatch/2026-10-14")).finishBackgroundWork();
-        await env.dispatch.put(
-          "live-dispatch-20261014",
-          JSON.stringify({
-            ...today,
-            data: [...today.data, ["2026-10-14T22:05:00", 52, -21]],
-            pricing: [...today.pricing, ["2026-10-14T22:05:00", 118, 125]],
-          }),
-        );
+        await saveLiveInterval([
+          rtd("ATI2201 ATI0", 52, 0, 118, "2026-10-14T22:05:00"),
+          rtd("ALB0331", 0, 21, 125, "2026-10-14T22:05:00"),
+        ]);
 
         // 22:05, a minute before the next interval is expected
         vi.setSystemTime(new Date("2026-10-14T09:05:00Z"));
@@ -352,13 +330,7 @@ describe("dispatch api", () => {
       });
 
       describe("?since", () => {
-        // the last 12 of today's intervals, which the sync keeps to hand for clients polling for new ones
-        const tail = { ...today, date: "2026-10-14" };
-
-        it("answers from the tail, without reading the whole day", async () => {
-          await env.dispatch.put("live-dispatch-tail", JSON.stringify(tail));
-          const get = vi.spyOn(env.dispatch, "get");
-
+        it("returns the intervals after the time of day", async () => {
           const { response, json } = await getJson("/v1/dispatch/2026-10-14?since=21:55:00");
 
           expect(json).toEqual({
@@ -369,52 +341,15 @@ describe("dispatch api", () => {
             live: true,
           });
           expect(response.headers.get("Cache-Control")).toBe("max-age=300");
-          expect(get).not.toHaveBeenCalledWith("live-dispatch-20261014");
         });
 
         it("returns no intervals, cached until the next one should be available, when there's nothing newer", async () => {
-          await env.dispatch.put("live-dispatch-tail", JSON.stringify(tail));
-
           const { response, json } = await getJson("/v1/dispatch/2026-10-14?since=22:00:00");
 
           expect(json.data).toEqual([]);
           expect(json.pricing).toEqual([]);
           expect(json.series).toEqual(["ATI2201 ATI0", "ALB0331"]);
           expect(response.headers.get("Cache-Control")).toBe("max-age=300");
-        });
-
-        it("reads the whole day when since is before the tail's first interval", async () => {
-          const twelve = Array.from({ length: 12 }, (_, i) => [
-            `2026-10-14T21:${String(i * 5).padStart(2, "0")}:00`,
-            50,
-            -20,
-          ]);
-          await env.dispatch.put(
-            "live-dispatch-tail",
-            JSON.stringify({ ...tail, data: twelve, pricing: twelve }),
-          );
-
-          const { json } = await getJson("/v1/dispatch/2026-10-14?since=20:00:00");
-
-          // the tail would have had 21:00 to 21:55
-          expect(json.data).toEqual([["2026-10-14T22:00:00", 50, -20]]);
-        });
-
-        it("reads the whole day when the tail is for another day", async () => {
-          await env.dispatch.put(
-            "live-dispatch-tail",
-            JSON.stringify({ ...yesterday, date: "2026-10-13" }),
-          );
-
-          const { json } = await getJson("/v1/dispatch/2026-10-14?since=21:55:00");
-
-          expect(json.data).toEqual([["2026-10-14T22:00:00", 50, -20]]);
-        });
-
-        it("reads the whole day before the tail's been written", async () => {
-          const { json } = await getJson("/v1/dispatch/2026-10-14?since=21:55:00");
-
-          expect(json.data).toEqual([["2026-10-14T22:00:00", 50, -20]]);
         });
 
         it("still returns all of the day's HVDC, as em6 publishes each half hour after the dispatch has passed it", async () => {
@@ -458,28 +393,26 @@ describe("dispatch api", () => {
       });
     });
 
+    it.each(["20261012abc", "2026-10", "2026-1-12", "recent", "2026-10-12T00:00"])(
+      "returns 400 for the date %s, without reading anything",
+      async (date) => {
+        const get = vi.spyOn(env.dispatch, "get");
+
+        const { response, json } = await getJson(`/v1/dispatch/${encodeURIComponent(date)}`);
+
+        expect(response.status).toBe(400);
+        expect(json).toEqual({
+          message: "Invalid date, expected an NZ day like 2026-10-14 or 20261014",
+        });
+        expect(get).not.toHaveBeenCalled();
+      },
+    );
+
     it("returns 404 for a day that hasn't been synced", async () => {
       const { response, json } = await getJson("/v1/dispatch/2026-10-13");
 
       expect(response.status).toBe(404);
       expect(json).toEqual({ message: "No data for this date" });
-    });
-
-    it("reads days with numbers stored as numbers, as the daily sync now writes them", async () => {
-      await env.dispatch.put(
-        "dispatch-20261011",
-        JSON.stringify({
-          "2026-10-11T00:00:00": [
-            { p: "ATI2201 ATI0", g: 50, l: 0, c: 120.5 },
-            { p: "ALB0331", g: 0, l: 20, c: 130 },
-          ],
-        }),
-      );
-
-      const { json } = await getJson("/v1/dispatch/2026-10-11");
-
-      expect(json.data).toEqual([["2026-10-11T00:00:00", 50, -20]]);
-      expect(json.pricing).toEqual([["2026-10-11T00:00:00", 120.5, 130]]);
     });
 
     describe("the edge cache", () => {
@@ -503,10 +436,9 @@ describe("dispatch api", () => {
 
       it("keeps each day for its max-age", async () => {
         await (await requestWorker("/v1/dispatch/2026-10-12")).finishBackgroundWork();
-        await env.dispatch.put(
-          "dispatch-20261012",
-          JSON.stringify({ "2026-10-12T00:00:00": [{ p: "ATI2201 ATI0", g: 1, l: 0, c: 1 }] }),
-        );
+        await saveEmiDailyFile("2026-10-12", {
+          "2026-10-12T00:00:00": [{ p: "ATI2201 ATI0", g: 1, l: 0, c: 1 }],
+        });
         vi.setSystemTime(new Date("2026-10-15T09:01:00Z"));
 
         const { response, json } = await getJson("/v1/dispatch/2026-10-12");
@@ -517,10 +449,9 @@ describe("dispatch api", () => {
 
       it("doesn't keep days that haven't been synced yet", async () => {
         await (await requestWorker("/v1/dispatch/2026-10-13")).finishBackgroundWork();
-        await env.dispatch.put(
-          "dispatch-20261013",
-          JSON.stringify({ "2026-10-13T00:00:00": [{ p: "ATI2201 ATI0", g: 5, l: 0, c: 1 }] }),
-        );
+        await saveEmiDailyFile("2026-10-13", {
+          "2026-10-13T00:00:00": [{ p: "ATI2201 ATI0", g: 5, l: 0, c: 1 }],
+        });
 
         const { response } = await getJson("/v1/dispatch/2026-10-13");
 

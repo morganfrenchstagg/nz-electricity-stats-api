@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { checkForStaleData } from "./staleDataCheck";
 import { mockFetch } from "../testing/fetchMock";
+import { markSyncedThrough } from "../stores/dispatchDays";
 
 const ONE_MINUTE = 60 * 1000;
 const ONE_HOUR = 60 * ONE_MINUTE;
@@ -10,6 +11,14 @@ const ONE_HOUR = 60 * ONE_MINUTE;
 // stores a sync's checkpoint as last updated this long ago
 async function storeCheckpoint(key: string, age: number) {
   await env.dispatch_kv.put(key, "checkpoint", { metadata: { updatedAt: Date.now() - age } });
+}
+
+// marks a day synced through this long ago
+async function markSyncedThroughAgo(age: number) {
+  const now = Date.now();
+  vi.setSystemTime(now - age);
+  await markSyncedThrough("2026-10-14");
+  vi.setSystemTime(now);
 }
 
 function mockSlack() {
@@ -44,7 +53,7 @@ describe("checkForStaleData", () => {
   });
 
   it("posts to Slack once the daily dispatch or offer files haven't updated for 2 days", async () => {
-    await storeCheckpoint("latestDailySyncDate", 49 * ONE_HOUR);
+    await markSyncedThroughAgo(49 * ONE_HOUR);
     await storeCheckpoint("latestSyncedOffers", 50 * ONE_HOUR);
     const requests = mockSlack();
 
