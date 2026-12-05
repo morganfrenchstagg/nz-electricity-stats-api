@@ -1,11 +1,9 @@
 import { it, describe, expect } from "vitest";
 
 import {
-  filterTimeseriesOnDate,
   filterTimeseriesSince,
   generateTimeseries,
   liveTailCovers,
-  RECENT_INTERVALS,
   toLiveTail,
 } from "./timeseries";
 import { RealTimeDispatch } from "../../models/realTimeDispatch";
@@ -281,76 +279,7 @@ describe("generateTimeseries", () => {
     });
   });
 
-  it("should drop off oldest timestamp if there are more than maxRows entries (e.g. 3 days worth of 5 min interval data)", () => {
-    const existingTimeseries = {
-      series: ["ABY0111", "ARA2201 ARA0"],
-      data: Array.from({ length: 864 }, (_, i) => [
-        `2026-05-29T${String(Math.floor(i / 12)).padStart(2, "0")}:${String((i % 12) * 5).padStart(2, "0")}:00`,
-        -2.576,
-        72,
-      ]),
-      pricing: Array.from({ length: 864 }, (_, i) => [
-        `2026-05-29T${String(Math.floor(i / 12)).padStart(2, "0")}:${String((i % 12) * 5).padStart(2, "0")}:00`,
-        i,
-        i,
-      ]),
-    };
-
-    expect(existingTimeseries.data[0][0]).toBe("2026-05-29T00:00:00");
-
-    const exampleRtdData = [
-      {
-        PointOfConnectionCode: "ABY0111",
-        FiveMinuteIntervalDatetime: "2026-07-01T13:30:00",
-        FiveMinuteIntervalNumber: 1,
-        RunDateTime: "2026-05-30T01:29:01",
-        SPDLoadMegawatt: 3,
-        SPDGenerationMegawatt: 0,
-        DollarsPerMegawattHour: 94.08,
-      },
-    ];
-
-    const timeseries = generateTimeseries(existingTimeseries, exampleRtdData, RECENT_INTERVALS);
-    expect(timeseries.data.length).toBe(864);
-    expect(timeseries.data[0][0]).toBe("2026-05-29T00:05:00");
-    expect(timeseries.data[863][0]).toBe("2026-07-01T13:30:00");
-
-    expect(timeseries.pricing[862]).toStrictEqual(["2026-05-29T71:55:00", 863, 863]);
-
-    expect(timeseries.pricing[863]).toStrictEqual(["2026-07-01T13:30:00", 94.08, 0]);
-  });
-
-  it("drops as many of the oldest timestamps as it takes to get back to maxRows entries", () => {
-    const timestamp = (i: number) =>
-      `2026-05-29T${String(Math.floor(i / 12)).padStart(2, "0")}:${String((i % 12) * 5).padStart(2, "0")}:00`;
-    const existingTimeseries = {
-      series: ["ABY0111"],
-      data: Array.from({ length: 870 }, (_, i) => [timestamp(i), i]),
-      pricing: Array.from({ length: 870 }, (_, i) => [timestamp(i), i]),
-    };
-
-    const timeseries = generateTimeseries(
-      existingTimeseries,
-      [
-        {
-          PointOfConnectionCode: "ABY0111",
-          FiveMinuteIntervalDatetime: "2026-07-01T13:30:00",
-          SPDLoadMegawatt: 0,
-          SPDGenerationMegawatt: 3,
-          DollarsPerMegawattHour: 94.08,
-        },
-      ],
-      RECENT_INTERVALS,
-    );
-
-    expect(timeseries.data.length).toBe(864);
-    expect(timeseries.pricing.length).toBe(864);
-    expect(timeseries.data[0]).toEqual([timestamp(7), 7]);
-    expect(timeseries.pricing[0]).toEqual([timestamp(7), 7]);
-    expect(timeseries.data[863]).toEqual(["2026-07-01T13:30:00", 3]);
-  });
-
-  it("keeps every row when there's no maxRows, as for a day's file", () => {
+  it("keeps every row of the day", () => {
     const timestamp = (i: number) =>
       `2026-05-29T${String(Math.floor(i / 12)).padStart(2, "0")}:${String((i % 12) * 5).padStart(2, "0")}:00`;
     const existingTimeseries = {
@@ -461,28 +390,6 @@ describe("filterTimeseriesSince", () => {
       series: ["ABY0111", "ARA2201 ARA0"],
       data: [],
       pricing: [],
-    });
-  });
-});
-
-describe("filterTimeseriesOnDate", () => {
-  it("keeps the date's rows, with all of the nodes", () => {
-    const timeseries = {
-      series: ["ABY0111", "ARA2201 ARA0"],
-      data: [
-        ["2026-05-29T23:55:00", -2.5, 70],
-        ["2026-05-30T00:00:00", -2.576, 72],
-      ],
-      pricing: [
-        ["2026-05-29T23:55:00", 93, 99],
-        ["2026-05-30T00:00:00", 94.08, 100.27],
-      ],
-    };
-
-    expect(filterTimeseriesOnDate(timeseries, "2026-05-30")).toEqual({
-      series: ["ABY0111", "ARA2201 ARA0"],
-      data: [["2026-05-30T00:00:00", -2.576, 72]],
-      pricing: [["2026-05-30T00:00:00", 94.08, 100.27]],
     });
   });
 });

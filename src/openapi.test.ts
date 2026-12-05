@@ -5,8 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { DOCUMENT_CONFIG, SWAGGER_UI_VERSION } from "./openapi";
 import { requestWorker } from "./testing/requestWorker";
-import { HVDC_TIMESERIES, outage, rtd } from "./testing/fixtures";
-import { HVDC_KEY } from "./sync/syncHvdc";
+import { outage, rtd } from "./testing/fixtures";
 import { LATEST_AGGREGATED_DATE_KEY } from "./sync/syncDispatchAggregates";
 import { getAggregateKey } from "./services/dispatchAggregation/dispatchAggregation";
 import { HVDC_AGGREGATE_PREFIX } from "./services/hvdc/hvdc";
@@ -107,28 +106,6 @@ describe("documented responses", () => {
       await expectDocumentedResponse(path, path);
     },
   );
-
-  it("/v1/dispatch/recent", async () => {
-    await env.dispatch.put(
-      "timeseries",
-      JSON.stringify({
-        series: ["ATI2201 ATI0", "ALB0331"],
-        data: [["2026-10-14T22:00:00", 50, -20]],
-        pricing: [["2026-10-14T22:00:00", 120.5, 130]],
-      }),
-    );
-    await env.dispatch.put(HVDC_KEY, JSON.stringify(HVDC_TIMESERIES));
-
-    await expectDocumentedResponse("/v1/dispatch/recent", "/v1/dispatch/recent");
-  });
-
-  it("/v1/dispatch/recent before the first sync", async () => {
-    await expectDocumentedResponse("/v1/dispatch/recent", "/v1/dispatch/recent");
-  });
-
-  it("/v1/dispatch/recent with an invalid since", async () => {
-    await expectDocumentedResponse("/v1/dispatch/recent?since=today", "/v1/dispatch/recent", 400);
-  });
 
   it.each(["/v1/dispatch/latest", "/v1/dispatch/delta"])("%s", async (path) => {
     await env.dispatch_kv.put(

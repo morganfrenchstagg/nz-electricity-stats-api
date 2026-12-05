@@ -1,12 +1,10 @@
 import { env } from "cloudflare:workers";
 import { checkForMissingUnits } from "../services/missingUnits/missingUnitChecker";
 import { fetchDataFromEmiApi } from "../clients/emiApi";
-import { generateTimeseries, RECENT_INTERVALS } from "../services/timeseries/timeseries";
-import { readLiveDay, saveLiveInterval, seedLiveDaysFromLegacy } from "./liveDispatchStore";
+import { saveLiveInterval } from "./liveDispatchStore";
 import { getOutageListFromPocp } from "../clients/pocpApi";
 import { mapOutagesByUnit } from "../services/outageMapping/outageMapper";
 import { getGenerators } from "../clients/generators";
-import { Timeseries } from "../models/timeseries";
 import { PocpOutage } from "../models/pocpOutage";
 import { sendSlackMessage } from "../clients/slack";
 import { checkForNewGenerationRecords } from "./syncGenerationRecords";
@@ -45,26 +43,7 @@ export async function syncDispatch() {
       return;
     }
 
-    const date = lastUpdatedRtd.slice(0, 10);
-    const [existingTimeseries, liveDay] = await Promise.all([
-      env.dispatch.get("timeseries"),
-      readLiveDay(date),
-    ]);
-
-    const existingTimeseriesJson = (
-      existingTimeseries ? await existingTimeseries.json() : { series: [], data: [] }
-    ) as Timeseries;
-
-    const day =
-      liveDay ??
-      (existingTimeseries ? await seedLiveDaysFromLegacy(existingTimeseriesJson, date) : null);
-
-    // the 3-day timeseries is only for /v1/dispatch/recent, until it's removed
-    const timeseries = generateTimeseries(existingTimeseriesJson, data, RECENT_INTERVALS);
-    await Promise.all([
-      env.dispatch.put("timeseries", JSON.stringify(timeseries)),
-      saveLiveInterval(data, day),
-    ]);
+    await saveLiveInterval(data);
     const metadata: CheckpointMetadata = { updatedAt: Date.now() };
     await env.dispatch_kv.put("latestDispatchTime", JSON.stringify(lastUpdatedRtd), { metadata });
     await env.dispatch_kv.put("latestDispatch", JSON.stringify(data));

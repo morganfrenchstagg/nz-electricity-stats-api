@@ -20,7 +20,7 @@ import { MeteredGenerationRecord } from "../models/meteredGenerationRecord";
 import { METERED_DAY_PREFIX } from "../services/meteredGeneration/meteredGeneration";
 import { DISPATCH_AGGREGATES_START } from "../services/dispatchAggregation/dispatchAggregation";
 import { HvdcTimeseries } from "../models/hvdc";
-import { EM6_HVDC_DAY_PREFIX, HVDC_KEY } from "../sync/syncHvdc";
+import { EM6_HVDC_DAY_PREFIX } from "../sync/syncHvdc";
 import { METERED_HVDC_DAY_PREFIX } from "../sync/syncHvdcHistory";
 import { mergeHvdcDays } from "../services/hvdc/hvdc";
 import { edgeCache } from "../utilities/edgeCache";
@@ -134,96 +134,9 @@ app.openapi(rtdRoute, async (c) => {
   return c.json(rtdData, 200);
 });
 
-// timestamps are NZ times, in the same format as the ones returned
-const SINCE_FORMAT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/;
-
-// optionally only return the intervals after a timestamp, e.g. ?since=2026-10-14T21:55:00. clients that are up to date
-// all ask for the intervals since the latest one, so the edge cache answers most polls
-const recentSinceQuery = z.object({
-  since: z
-    .string()
-    .regex(SINCE_FORMAT, "Invalid since, expected an NZ time like 2026-10-14T21:55:00")
-    .optional()
-    .openapi({
-      description:
-        "Only the intervals after this NZ time, e.g. the latest one a client already has. `hvdc` still has all its half hours",
-      example: "2026-10-14T21:55:00",
-    }),
-});
-
-const recentRoute = createRoute({
-  method: "get",
-  path: "/recent",
-  middleware: [edgeCache] as const,
-  tags: ["Dispatch"],
-  operationId: "getRecentDispatch",
-  summary: "The last 3 days' dispatch",
-  deprecated: true,
-  description:
-    "Each node's generation less load and price in each 5-minute interval over the last 3 days, from EMI's real-time " +
-    "dispatch, and the HVDC's half hours over the same days. It's cached until the next interval is due. Deprecated: " +
-    "use `/v1/dispatch/{date}` for each day, with `since` to poll for new intervals.",
-  request: { query: recentSinceQuery },
-  responses: {
-    200: json(
-      "The intervals, empty until the first sync",
-      z
-        .object({
-          series: nodeList,
-          data: z.array(timeseriesRow(nzTime)).openapi({
-            description:
-              "A row for each interval: its NZ time, then each node's generation less load (MW)",
-            example: [["2026-10-14T21:55:00", -21.4, 230]],
-          }),
-          pricing: z.array(timeseriesRow(nzTime)).openapi({
-            description: "A row for each interval: its NZ time, then each node's price ($/MWh)",
-            example: [["2026-10-14T21:55:00", 152.3, 141.9]],
-          }),
-          hvdc: HvdcTimeseriesSchema,
-        })
-        .openapi("RecentDispatch"),
-    ),
-    400: message("since isn't an NZ time like 2026-10-14T21:55:00"),
-  },
-});
-
-app.openapi(recentRoute, async (c) => {
-  const { since } = c.req.valid("query");
-
-  const [timeseries, hvdcFile] = await Promise.all([
-    env.dispatch.get("timeseries"),
-    env.dispatch.get(HVDC_KEY),
-  ]);
-  // the same last few days as the dispatch, all of them even with since, as em6 publishes each half hour about half an
-  // hour after it ends, by when the dispatch is well past it
-  const hvdc = hvdcFile ? ((await hvdcFile.json()) as HvdcTimeseries) : { series: [], data: [] };
-
-  if (!timeseries) {
-    return c.json({ series: [], data: [], pricing: [], hvdc }, 200);
-  }
-
-  const json = (await timeseries.json()) as Timeseries;
-  // based on the full timeseries, as the filtered one can be empty
-  const maxAge = calculateMaxAgeHeader(json);
-
-  return c.json(
-    {
-      ...(since ? filterTimeseriesSince(json, since) : json),
-      hvdc,
-    },
-    200,
-    { "Cache-Control": `max-age=${maxAge}` },
-  );
-});
-
 const DEFAULT_MAX_AGE = 30;
 // a past day's live dispatch only changes when EMI's file replaces it, which the hourly sync checks for
 const PAST_LIVE_DAY_MAX_AGE = 300;
-
-function calculateMaxAgeHeader(timeseries: Timeseries): number {
-  const seconds = secondsUntilNextInterval(timeseries.data[timeseries.data.length - 1][0]);
-  return seconds > 0 ? seconds : DEFAULT_MAX_AGE;
-}
 
 // until the interval after the latest one should be available, or <= 0 once it's due
 function secondsUntilNextInterval(latestTimestamp: string): number {
