@@ -9,7 +9,7 @@ npm install
 npm run dev
 ```
 
-Pull requests must pass the type check, ESLint, Prettier and the tests:
+Pull requests must pass the type check, oxlint, oxfmt and the tests:
 
 ```
 npx tsc
