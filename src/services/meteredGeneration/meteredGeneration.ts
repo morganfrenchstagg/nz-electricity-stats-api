@@ -12,7 +12,10 @@ import { getTradingPeriodStarts, hoursInNzDay } from "../dispatchAggregation/dis
  * September 2020), so those units come from the unit-level generation data, which has each of the larger units on its own
  */
 export type MeteredSource =
-  "Generation_MD" | "Embedded_generation" | "Grid_import" | "Unit_level_generation";
+  | "Generation_MD"
+  | "Embedded_generation"
+  | "Grid_import"
+  | "Unit_level_generation";
 
 /**
  * The EMI datasets a month's metered days are read from: the ones generators are attributed from, and the grid export

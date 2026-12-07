@@ -58,7 +58,9 @@ export function generateTimeseries(
 // adds 0s for the nodes added since the row, which weren't dispatched then. rows that are already full width are
 // returned as they are, so a sync without new nodes doesn't copy them
 function padRow(row: any[], width: number): any[] {
-  return row.length < width ? [...row, ...new Array(width - row.length).fill(0)] : row;
+  return row.length < width
+    ? [...row, ...Array.from({ length: width - row.length }, () => 0)]
+    : row;
 }
 
 // keeps only the rows after `since`. timestamps are all NZ times in the same format (e.g. 2026-10-14T22:00:00), so

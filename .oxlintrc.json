@@ -1,0 +1,37 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": {
+    "correctness": "error"
+  },
+  // the type-aware rules (no-floating-promises and the others marked typescript/ below) run through oxlint-tsgolint
+  "options": {
+    "typeAware": true
+  },
+  "ignorePatterns": ["worker-configuration.d.ts", ".wrangler/"],
+  "rules": {
+    // a promise nobody awaits can be cut off when the Worker's request or cron run ends.
+    // no-floating-promises and await-thenable are in the correctness category; no-misused-promises isn't
+    "typescript/no-misused-promises": "error",
+    // destructuring a field away (`const { id, ...rest } = row`) is how we omit one
+    "no-unused-vars": ["error", { "ignoreRestSiblings": true }],
+
+    // the rest of ESLint's and typescript-eslint's recommended sets that oxlint files outside correctness
+    "no-array-constructor": "error",
+    "no-case-declarations": "error",
+    "no-empty": "error",
+    "no-fallthrough": "error",
+    "no-prototype-builtins": "error",
+    "no-regex-spaces": "error",
+    "no-var": "error",
+    "prefer-const": "error",
+    "prefer-rest-params": "error",
+    "prefer-spread": "error",
+    "preserve-caught-error": "error",
+    "typescript/ban-ts-comment": "error",
+    "typescript/no-empty-object-type": "error",
+    "typescript/no-namespace": "error",
+    "typescript/no-require-imports": "error",
+    "typescript/no-unnecessary-type-constraint": "error",
+    "typescript/no-unsafe-function-type": "error"
+  }
+}
