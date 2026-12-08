@@ -34,7 +34,8 @@
     "format:check": "oxfmt --check",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
-    "test": "vitest"
+    "test": "vitest",
+    "test:e2e": "vitest --config e2e/vitest.config.ts"
   },
   "dependencies": {
     "@cfworker/json-schema": "^4.1.1",

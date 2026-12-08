@@ -1,0 +1,17 @@
+{
+  // the e2e tests run in Node rather than the Workers runtime, so they're type checked with Node's types instead of the
+  // worker's (npx tsc -p e2e)
+  "compilerOptions": {
+    "target": "esnext",
+    "lib": ["esnext"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": ["node"],
+    "noEmit": true,
+    "isolatedModules": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "strict": true
+  },
+  "include": ["."]
+}
