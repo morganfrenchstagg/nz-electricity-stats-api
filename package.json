@@ -17,12 +17,12 @@
   },
   "devDependencies": {
     "@types/papaparse": "^5.5.2",
-    "oxfmt": "^0.81.0",
-    "oxlint": "^1.96.0",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
     "oxlint-tsgolint": "^7.0.2009",
     "typescript": "7.0.2",
-    "vitest": "^4.1.12",
-    "wrangler": "^4.168.0"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.171.1"
   },
   "private": true,
   "scripts": {
@@ -37,14 +37,14 @@
     "test": "vitest"
   },
   "dependencies": {
-    "@cfworker/json-schema": "^4.1.1",
-    "@hono/swagger-ui": "^0.6.2",
-    "@hono/zod-openapi": "^1.6.3",
-    "@modelcontextprotocol/sdk": "^1.32.1",
-    "domutils": "^3.2.2",
-    "hono": "^4.13.23",
-    "htmlparser2": "^10.0.0",
-    "papaparse": "^5.5.3",
+    "@cfworker/json-schema": "^4.1.8",
+    "@hono/swagger-ui": "^0.6.3",
+    "@hono/zod-openapi": "^1.6.4",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "domutils": "^4.1.2",
+    "hono": "^5.0.0",
+    "htmlparser2": "^12.0.0",
+    "papaparse": "^5.7.1",
     "zod": "^4.6.7"
   }
 }
