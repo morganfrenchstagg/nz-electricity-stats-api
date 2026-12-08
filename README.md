@@ -16,7 +16,14 @@ npx tsc
 npm run lint          # npm run lint:fix fixes what it can
 npm run format:check  # npm run format rewrites files in place
 npm test
+npm run test:e2e
 ```
+
+### End-to-end tests
+
+`npm test` runs the unit tests in `src`, which call the worker's handlers in Node with in-memory stand-ins for R2, KV and the cache. `npm run test:e2e` runs the tests in `e2e` against the worker itself: wrangler's [test harness](https://developers.cloudflare.com/workers/testing/) bundles it from `wrangler.json` as it's deployed and runs it in workerd, with local R2 and KV that are emptied after each test. The tests request it over HTTP, connect to `/mcp` with the MCP SDK's client, and run its cron schedules.
+
+The harness sends the requests the worker makes to EMI, em6, Transpower and Slack through the test process's `fetch`, where `e2e/upstreams.ts` answers them with fakes. A request no fake answers fails the test, so they never reach the real services. The worker runs on the real clock, so the fakes return the dispatch for the current interval (see `e2e/fixtures.ts`). When a test fails, the worker's logs leading up to it are printed.
 
 ## API docs
 

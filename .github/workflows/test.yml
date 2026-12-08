@@ -25,7 +25,7 @@ jobs:
       - run: npm ci
 
       - name: Type check
-        run: npx tsc
+        run: npx tsc && npx tsc -p e2e
 
       - name: Lint
         run: npm run lint
@@ -35,3 +35,6 @@ jobs:
 
       - name: Test
         run: npm test -- --run
+
+      - name: End-to-end tests
+        run: npm run test:e2e -- --run
