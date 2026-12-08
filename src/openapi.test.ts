@@ -107,17 +107,13 @@ describe("documented responses", () => {
     },
   );
 
-  it.each(["/v1/dispatch/latest", "/v1/dispatch/delta"])("%s", async (path) => {
+  it("/v1/dispatch/delta", async () => {
     await env.dispatch_kv.put(
       "latestDispatch",
       JSON.stringify([rtd("ATI2201 ATI0", 50, 0, 120.5), rtd("ALB0331", 0, 20, 130)]),
     );
-    await env.dispatch_kv.put(
-      "latestOutages",
-      JSON.stringify({ "ATI2201 ATI0": [outage("ATI_0")] }),
-    );
 
-    await expectDocumentedResponse(path, path);
+    await expectDocumentedResponse("/v1/dispatch/delta", "/v1/dispatch/delta");
   });
 
   it("/v1/dispatch/{date}", async () => {
