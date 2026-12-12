@@ -87,23 +87,28 @@ From 11 to 30 September 2020, which both cover, the total load is within 1% of t
 
 EMI's metered data begins in August 1997, and the dispatch aggregates with it. To go back further, `/v1/dispatch/aggregates/quarterly` has New Zealand's generation by fuel (MWh) in every calendar quarter from January 1974 to today, from two sources:
 
-- Up to September 1997, MBIE's net generation by fuel, from table 1 of its [electricity data tables](https://www.mbie.govt.nz/building-and-energy/energy-and-natural-resources/energy-statistics-and-modelling/energy-statistics/electricity-statistics/), which it updates with each [Energy Quarterly](https://www.mbie.govt.nz/building-and-energy/energy-and-natural-resources/energy-statistics-and-modelling/energy-publications-and-technical-papers/new-zealand-energy-quarterly). MBIE only publishes it by quarter, and EMI's data doesn't go back that far, so a quarter is the finest this gets. `src/data/mbieQuarterlyGeneration.json` has those quarters in MWh, copied from the September 2026 release (`electricity-quarterly-webtable-september-2026.xlsx`). It leaves out `Solar`, which is 0 in all of them.
+- Up to September 1997, MBIE's net generation by fuel, from table 1 of its [electricity data tables](https://www.mbie.govt.nz/building-and-energy/energy-and-natural-resources/energy-statistics-and-modelling/energy-statistics/electricity-statistics/), which it updates with each [Energy Quarterly](https://www.mbie.govt.nz/building-and-energy/energy-and-natural-resources/energy-statistics-and-modelling/energy-publications-and-technical-papers/new-zealand-energy-quarterly). MBIE only publishes it by quarter, and EMI's data doesn't go back that far, so a quarter is the finest this gets. `src/data/mbieQuarterlyGeneration.json` has its quarters to June 2015 in MWh, copied from the September 2026 release (`electricity-quarterly-webtable-september-2026.xlsx`).
 - From October 1997, the first quarter the metered data has all of, the monthly aggregates summed into quarters by each unit's fuel in `generators.json`. As in the MCP tools, a unit only counts in quarters where its net energy is above 0, so batteries charging and dispatchable loads aren't generation.
+
+Two fuels stay MBIE's after October 1997, until the quarters below, as the metered data has none of them before then:
+
+- `Wind` until June 2004. The wind farms before Te Āpiti (commissioned at the end of June 2004) were embedded in local networks, so MBIE's 3-62 GWh a quarter is all there is. It steps down in July 2004, when the metered data has 24 GWh to MBIE's 86 GWh, as the embedded farms carry on outside it.
+- `Solar` until June 2015. MBIE's is distributed (rooftop) solar, which it estimates from the Electricity Authority's installed capacity, 0.8 GWh a quarter in 2007 rising to 6-9 GWh in 2015. From July 2015 `Solar` is only the dispatched solar farms, as it is in the other aggregates (0 until October 2023), and the map adds the solar API's estimate of distributed solar, which begins then with Himawari-8's readings.
 
 The series steps down in October 1997. MBIE counts cogeneration and generation embedded in local networks, which the metered data mostly doesn't, so its totals run 5-8% higher. From October to December 1997 MBIE has 8,850 GWh to the aggregates' 8,108 GWh, and from October to December 2024 it has 10,517 GWh to their 9,857 GWh.
 
 MBIE's fuels are renamed to match `generators.json`, so each series carries on across 1997:
 
-| MBIE                         | Series     |
-| ---------------------------- | ---------- |
-| Hydro, Geothermal, Wind, Gas | the same   |
-| Coal                         | `Coal/Gas` |
-| Oil                          | `Diesel`   |
-| Biogas, Wood, Waste Heat     | `Other`    |
+| MBIE                                | Series     |
+| ----------------------------------- | ---------- |
+| Hydro, Geothermal, Wind, Gas, Solar | the same   |
+| Coal                                | `Coal/Gas` |
+| Oil                                 | `Diesel`   |
+| Biogas, Wood, Waste Heat            | `Other`    |
 
 `Other` is the 1-3% of MBIE's generation the dispatch data doesn't have at all, so it's 0 from October 1997. The match isn't exact for coal and gas. MBIE counts the gas Huntly's Rankine units burnt as `Gas`, where the aggregates have everything those units generate as `Coal/Gas`. So before October 1997 `Coal/Gas` is only coal, and Huntly's gas is in `Gas`. The two add up to within 1-6% of each other in the years both sources cover, but the split only matches when Huntly was mostly burning coal (5,471 GWh of MBIE's coal against 5,868 GWh of `Coal/Gas` in 2005, but 1,445 GWh against 3,187 GWh in 2000).
 
-Each response is built from every year's monthly aggregate, so it's cached until the next day is due to be aggregated, as `/annual` is. MBIE sometimes revises old quarters (in 2021 it revised wood back to 1974, and the workbook's Revisions sheet lists the others). If a release revises anything before October 1997, copy the file again from it.
+Each response is built from every year's monthly aggregate, so it's cached until the next day is due to be aggregated, as `/annual` is. MBIE sometimes revises old quarters (in 2021 it revised wood back to 1974, and the workbook's Revisions sheet lists the others). If a release revises anything before July 2015, copy the file again from it.
 
 ## The HVDC
 

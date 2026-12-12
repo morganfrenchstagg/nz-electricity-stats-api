@@ -222,7 +222,8 @@ const quarterlyRoute = createRoute({
   summary: "National generation by fuel each quarter since 1974",
   description:
     "New Zealand's generation by fuel in each calendar quarter since January 1974, with the fuels named as in " +
-    "`/v1/generators`.",
+    "`/v1/generators`. The quarters to September 1997 are MBIE's, as are wind's to June 2004 and solar's to June " +
+    "2015 (distributed solar), which the metered data has none of. After that, solar is only the dispatched farms.",
   responses: {
     200: json(
       "Each quarter's generation. It's cached until the next day is due to be aggregated, as the latest quarter is " +
