@@ -13,9 +13,9 @@ export const DOCUMENT_CONFIG = {
     version: "1",
     description:
       "New Zealand's electricity market: real-time and historical dispatch and prices by node, energy aggregated by " +
-      "day, week, month and year back to 1997, generators' offers, generation outages, the HVDC, and the stations, " +
-      "substations and transmission lines.\n\n" +
-      "The data is republished from the Electricity Authority's EMI, Transpower and em6. `GET /v1/attribution` lists " +
+      "day, week, month and year back to 1997, national generation by fuel each quarter back to 1974, " +
+      "generators' offers, generation outages, the HVDC, and the stations, substations and transmission lines.\n\n" +
+      "The data is republished from the Electricity Authority's EMI, Transpower, em6 and MBIE. `GET /v1/attribution` lists " +
       "each source and the credit to give it, and every `/v1` response links to it with a " +
       '`Link: </v1/attribution>; rel="license"` header. There\'s no authentication.\n\n' +
       "Agents can also use the MCP server at `/mcp`, whose tools answer questions from these routes.",
@@ -26,7 +26,11 @@ export const DOCUMENT_CONFIG = {
       description: "Stations, substations, transmission lines and where the data comes from",
     },
     { name: "Dispatch", description: "Each node's generation, load and price, by interval" },
-    { name: "Aggregates", description: "Each node's energy by day, week, month or year" },
+    {
+      name: "Aggregates",
+      description:
+        "Each node's energy by day, week, month or year, and national generation by fuel each quarter",
+    },
     { name: "Offers", description: "Generators' energy offers" },
     { name: "Outages", description: "Generation outages from Transpower's POCP" },
   ],

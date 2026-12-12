@@ -108,6 +108,48 @@ describe("aggregates api", () => {
     expect(json.data).toEqual([["2026-01-01", 1200, 2399.5, 9000]]);
   });
 
+  describe("national generation by fuel each quarter", () => {
+    it("has MBIE's quarters, then each year's monthly aggregates summed by fuel", async () => {
+      await storeAggregate("aggregate-monthly-1997", {
+        data: [
+          {
+            from: "1997-10-01",
+            to: "1997-10-31",
+            nodes: { "ATI2201 ATI0": { g: 1200, l: 0 }, ABY0111: { g: 0, l: 800 } },
+          },
+        ],
+      });
+      await storeAggregate("aggregate-monthly-2026", aggregate("2026-01-01", "2026-02-01"));
+
+      const { response, json } = await getJson("/v1/dispatch/aggregates/quarterly");
+
+      expect(response.status).toBe(200);
+      const quarters = json.data.map((row: [string]) => row[0]);
+      expect(quarters.slice(0, 2)).toEqual(["1974-01-01", "1974-04-01"]);
+      expect(quarters.slice(-3)).toEqual(["1997-07-01", "1997-10-01", "2026-01-01"]);
+      const hydro = json.series.indexOf("Hydro") + 1;
+      const gas = json.series.indexOf("Gas") + 1;
+      const coalGas = json.series.indexOf("Coal/Gas") + 1;
+      expect(json.data.at(-2)[hydro]).toBe(1200);
+      expect(json.data.at(-1)[hydro]).toBe(2400);
+      expect(json.data.at(-1)[gas]).toBe(18000);
+      expect(json.data.at(-1)[coalGas]).toBe(4799);
+    });
+
+    it("is cached until the next day is due to be aggregated", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-10-15T09:00:00Z"));
+      await env.dispatch_kv.put("latestAggregatedDispatchDate", "2026-10-13", {
+        metadata: { updatedAt: Date.now() - 6 * 60 * 60 * 1000 },
+      });
+
+      const { response } = await getJson("/v1/dispatch/aggregates/quarterly");
+
+      expect(response.headers.get("Cache-Control")).toBe("max-age=64800");
+      vi.useRealTimers();
+    });
+  });
+
   it("filters to nodes starting with any of the given prefixes", async () => {
     await storeAggregate("aggregate-daily-2026-10", aggregate("2026-10-01"));
 

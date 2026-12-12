@@ -6,9 +6,11 @@ import {
   getDatesBetween,
   getIsoWeek,
   getMonthBounds,
+  getQuarterBounds,
   getTradingPeriodStarts,
   hoursInNzDay,
   sumDataPoints,
+  sumQuarters,
   toTimeseries,
   upsertDataPoint,
 } from "./dispatchAggregation";
@@ -340,6 +342,51 @@ describe("sumDataPoints", () => {
         B: { g: 5, l: 0 },
         C: { g: 1, l: 1 },
       },
+    });
+  });
+});
+
+describe("getQuarterBounds", () => {
+  it.each([
+    ["2026-01-01", "2026-01-01", "2026-03-31"],
+    ["2024-02-29", "2024-01-01", "2024-03-31"],
+    ["2026-06-30", "2026-04-01", "2026-06-30"],
+    ["1997-08-01", "1997-07-01", "1997-09-30"],
+    ["2026-12-31", "2026-10-01", "2026-12-31"],
+  ])("puts %s in the quarter from %s to %s", (date, from, to) => {
+    expect(getQuarterBounds(date)).toEqual({ from, to });
+  });
+});
+
+describe("sumQuarters", () => {
+  const month = (from: string, g: number) => ({
+    from,
+    to: getMonthBounds(from.slice(0, 7)).to,
+    nodes: { A: { g, l: 1 } },
+  });
+
+  it("sums each quarter's months, from the quarter's first day", () => {
+    const monthly = {
+      data: [
+        month("2026-01-01", 1),
+        month("2026-02-01", 2),
+        month("2026-03-01", 3),
+        month("2026-04-01", 4),
+      ],
+    };
+
+    expect(sumQuarters(monthly)).toEqual({
+      data: [
+        { from: "2026-01-01", to: "2026-03-31", nodes: { A: { g: 6, l: 3 } } },
+        { from: "2026-04-01", to: "2026-06-30", nodes: { A: { g: 4, l: 1 } } },
+      ],
+    });
+  });
+
+  // the metered data begins in August 1997
+  it("sums a quarter from the months there's data for", () => {
+    expect(sumQuarters({ data: [month("1997-08-01", 5), month("1997-09-01", 7)] })).toEqual({
+      data: [{ from: "1997-07-01", to: "1997-09-30", nodes: { A: { g: 12, l: 2 } } }],
     });
   });
 });

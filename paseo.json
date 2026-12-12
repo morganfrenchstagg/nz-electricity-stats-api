@@ -1,0 +1,12 @@
+{
+  "scripts": {
+    "dev": {
+      "type": "service",
+      "command": "npm run dev -- --port $PASEO_PORT"
+    },
+    "dev-remote": {
+      "type": "service",
+      "command": "npm run dev -- --remote --port $PASEO_PORT"
+    }
+  }
+}
