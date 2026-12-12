@@ -36,7 +36,7 @@ export const ATTRIBUTION = {
       credit: "Outages from Transpower's Planned Outage Coordination Process (POCP)",
     },
     {
-      data: "National electricity generation by fuel each quarter, from 1974 to September 1997",
+      data: "National electricity generation by fuel each quarter, from 1974 to September 1997, and wind to June 2004 and solar to June 2015",
       endpoints: ["/v1/dispatch/aggregates/quarterly"],
       source: {
         name: "Ministry of Business, Innovation and Employment (MBIE) electricity statistics",

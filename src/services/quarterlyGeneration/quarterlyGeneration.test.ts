@@ -19,7 +19,16 @@ describe("getQuarterlyGeneration", () => {
   it("has MBIE's quarters from 1974 to September 1997", () => {
     const { series, data } = getQuarterlyGeneration([]);
 
-    expect(series).toEqual(["Hydro", "Geothermal", "Wind", "Gas", "Coal/Gas", "Diesel", "Other"]);
+    expect(series).toEqual([
+      "Hydro",
+      "Geothermal",
+      "Wind",
+      "Solar",
+      "Gas",
+      "Coal/Gas",
+      "Diesel",
+      "Other",
+    ]);
     expect(data).toHaveLength(95);
     // MBIE's March 1974 quarter, whose net generation it gives as 4120.681 GWh
     expect(data[0][0]).toBe("1974-01-01");
@@ -37,6 +46,7 @@ describe("getQuarterlyGeneration", () => {
       Hydro: 3201000,
       Geothermal: 299500,
       Wind: 0,
+      Solar: 0,
       Gas: 61662.5,
       "Coal/Gas": 272000,
       Diesel: 134000,
@@ -74,6 +84,36 @@ describe("getQuarterlyGeneration", () => {
     expect(byFuel(series, data.at(-1)!)).toMatchObject({ Hydro: 70, Gas: 0 });
   });
 
+  it("has MBIE's wind until June 2004 and its solar until June 2015, which the metered data doesn't have", () => {
+    const { series, data } = getQuarterlyGeneration([
+      {
+        data: [
+          month("2004-04-01", {
+            "ATI2201 ATI0": { g: 100, l: 0 },
+            "WDV1101 TAP0": { g: 5, l: 0 },
+          }),
+          month("2004-07-01", { "WDV1101 TAP0": { g: 20, l: 0 } }),
+        ],
+      },
+      { data: [month("2015-04-01", {}), month("2015-07-01", {})] },
+    ]);
+
+    const quarter = (from: string) =>
+      byFuel(
+        series,
+        data.find((row) => row[0] === from)!,
+      );
+    // MBIE has 61.621 GWh of wind in the June 2004 quarter, and 6.237 GWh of solar in the June 2015 quarter
+    expect(quarter("2004-04-01")).toMatchObject({
+      Hydro: 100,
+      Wind: 61621.437,
+      Solar: 0,
+    });
+    expect(quarter("2004-07-01")).toMatchObject({ Wind: 20 });
+    expect(quarter("2015-04-01")).toMatchObject({ Wind: 0, Solar: 6236.739 });
+    expect(quarter("2015-07-01")).toMatchObject({ Solar: 0 });
+  });
+
   it("leaves out load, and units whose net energy in the quarter is below 0", () => {
     const { series, data } = getQuarterlyGeneration([
       {
@@ -109,6 +149,7 @@ describe("getQuarterlyGeneration", () => {
       "Hydro",
       "Geothermal",
       "Wind",
+      "Solar",
       "Gas",
       "Coal/Gas",
       "Diesel",

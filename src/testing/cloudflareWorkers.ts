@@ -13,6 +13,8 @@ export function resetEnv() {
     EMI_API_KEY: "test-emi-api-key",
     SLACK_WEBHOOK_URL: "https://hooks.slack.test/services/test",
   });
+  // set by tests of what npm run dev turns off
+  delete env.EDGE_CACHE;
   clearEdgeCache();
 }
 
