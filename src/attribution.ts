@@ -2,6 +2,7 @@
 // served at /v1/attribution, which every /v1 response links to
 
 const CC_BY = { name: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/" };
+const CC_BY_3_NZ = { name: "CC BY 3.0 NZ", url: "https://creativecommons.org/licenses/by/3.0/nz/" };
 
 export const ATTRIBUTION = {
   sources: [
@@ -35,6 +36,20 @@ export const ATTRIBUTION = {
       credit: "Outages from Transpower's Planned Outage Coordination Process (POCP)",
     },
     {
+      data: "National electricity generation by fuel each quarter, from 1974 to September 1997",
+      endpoints: ["/v1/dispatch/aggregates/quarterly"],
+      source: {
+        name: "Ministry of Business, Innovation and Employment (MBIE) electricity statistics",
+        url: "https://www.mbie.govt.nz/building-and-energy/energy-and-natural-resources/energy-statistics-and-modelling/energy-statistics/electricity-statistics/",
+      },
+      copyright: {
+        holder: "Ministry of Business, Innovation and Employment",
+        url: "https://www.mbie.govt.nz",
+      },
+      licence: CC_BY_3_NZ,
+      credit: "© Ministry of Business, Innovation and Employment, licensed under CC BY 3.0 NZ",
+    },
+    {
       // nor does em6
       data: "HVDC flows and transfer limits",
       endpoints: ["/v1/dispatch/:date", "/v1/dispatch/aggregates"],
@@ -43,7 +58,7 @@ export const ATTRIBUTION = {
     },
   ],
   disclaimer:
-    "This API isn't affiliated with or endorsed by the Electricity Authority, Transpower or any other data provider. " +
+    "This API isn't affiliated with or endorsed by the Electricity Authority, Transpower, MBIE or any other data provider. " +
     "Data is provided as is and may be delayed, incomplete or wrong, so don't rely on it for operational, trading or other decisions.",
 };
 

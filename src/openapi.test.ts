@@ -197,6 +197,22 @@ describe("documented responses", () => {
     );
   });
 
+  it("/v1/dispatch/aggregates/quarterly", async () => {
+    await env.dispatch.put(
+      getAggregateKey("monthly", "2025"),
+      JSON.stringify({
+        data: [
+          { from: "2025-01-01", to: "2025-01-31", nodes: { "ATI2201 ATI0": { g: 50, l: 0 } } },
+        ],
+      }),
+    );
+
+    await expectDocumentedResponse(
+      "/v1/dispatch/aggregates/quarterly",
+      "/v1/dispatch/aggregates/quarterly",
+    );
+  });
+
   it("/v1/offers/{date}", async () => {
     await env.offers.put(
       "offers-20261012",

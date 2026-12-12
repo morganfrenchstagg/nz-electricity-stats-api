@@ -144,6 +144,31 @@ export function sumDataPoints(
   return { from, to, nodes };
 }
 
+// sums a year's monthly data points into its calendar quarters (January to March and so on), each from its first day.
+// a quarter only has the months there's data for, e.g. 1997's third quarter only has August and September
+export function sumQuarters(monthly: DispatchAggregate): DispatchAggregate {
+  const quarters = new Map<string, AggregateDataPoint[]>();
+  for (const month of monthly.data) {
+    const { from } = getQuarterBounds(month.from);
+    quarters.set(from, [...(quarters.get(from) ?? []), month]);
+  }
+  return {
+    data: [...quarters].map(([from, months]) =>
+      sumDataPoints(from, getQuarterBounds(from).to, months),
+    ),
+  };
+}
+
+// the calendar quarter a date (e.g. 2026-11-14) is in, e.g. 2026-10-01 to 2026-12-31
+export function getQuarterBounds(date: string): { from: string; to: string } {
+  const year = date.slice(0, 4);
+  const firstMonth = Math.floor((+date.slice(5, 7) - 1) / 3) * 3 + 1;
+  return {
+    from: `${year}-${String(firstMonth).padStart(2, "0")}-01`,
+    to: getMonthBounds(`${year}-${String(firstMonth + 2).padStart(2, "0")}`).to,
+  };
+}
+
 // replaces the data point for the same period (if there is one), keeping the data points in order
 export function upsertDataPoint(
   aggregate: DispatchAggregate,

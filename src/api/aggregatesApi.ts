@@ -26,6 +26,11 @@ import { edgeCache } from "../utilities/edgeCache";
 import { readLiveDay } from "../stores/dispatchDays";
 import { addDays } from "../mcp/dates";
 import { todayInNz } from "../services/nzDateTime";
+import {
+  FIRST_AGGREGATED_QUARTER,
+  FUEL_ORDER,
+  getQuarterlyGeneration,
+} from "../services/quarterlyGeneration/quarterlyGeneration";
 import { createApi, json, message } from "../openapi";
 import { nodeList, nzDate, timeseriesRow } from "./schemas";
 
@@ -191,6 +196,59 @@ const annualRoute = createRoute({
 
 app.openapi(annualRoute, async (c) => {
   return getAggregateResponse(c, "annual", "all");
+});
+
+const QuarterlyGenerationSchema = z
+  .object({
+    series: z
+      .array(z.string().openapi({ enum: [...FUEL_ORDER, "Unknown"] }))
+      .openapi({ description: "The fuels, in the order of each row's values" }),
+    data: z.array(timeseriesRow(nzDate)).openapi({
+      description:
+        "A row for each quarter: its first day, then each fuel's generation (MWh). A fuel with no generation in a " +
+        "quarter is 0",
+      example: [["1974-01-01", 3201000, 299500, 0, 0, 61662.5, 272000, 134000, 0, 152518.97]],
+    }),
+  })
+  .openapi("QuarterlyGeneration");
+
+// /quarterly - national generation by fuel in each quarter since 1974
+const quarterlyRoute = createRoute({
+  method: "get",
+  path: "/quarterly",
+  middleware: edgeCache,
+  tags: ["Aggregates"],
+  operationId: "getQuarterlyGeneration",
+  summary: "National generation by fuel each quarter since 1974",
+  description:
+    "New Zealand's generation by fuel in each calendar quarter since January 1974, with the fuels named as in " +
+    "`/v1/generators`.",
+  responses: {
+    200: json(
+      "Each quarter's generation. It's cached until the next day is due to be aggregated, as the latest quarter is " +
+        "still receiving data",
+      QuarterlyGenerationSchema,
+    ),
+  },
+});
+
+app.openapi(quarterlyRoute, async (c) => {
+  const firstYear = +FIRST_AGGREGATED_QUARTER.slice(0, 4);
+  const years = Array.from(
+    { length: +todayInNz().slice(0, 4) - firstYear + 1 },
+    (_, index) => `${firstYear + index}`,
+  );
+  const [files, { metadata }] = await Promise.all([
+    Promise.all(years.map((year) => env.dispatch.get(getAggregateKey("monthly", year)))),
+    env.dispatch_kv.getWithMetadata<LatestAggregatedDateMetadata>(LATEST_AGGREGATED_DATE_KEY),
+  ]);
+  const monthly = await Promise.all(
+    files.filter((file) => file !== null).map((file) => file.json<DispatchAggregate>()),
+  );
+
+  return c.json(getQuarterlyGeneration(monthly), 200, {
+    "Cache-Control": `max-age=${getSecondsUntilNextDayIsDue(metadata)}`,
+  });
 });
 
 async function getAggregateResponse(c: Context, resolution: AggregateResolution, period: string) {
