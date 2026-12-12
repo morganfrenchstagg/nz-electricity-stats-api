@@ -370,6 +370,17 @@ describe("dispatch api", () => {
         expect(response.headers.get("Link")).toBe(first.response.headers.get("Link"));
       });
 
+      it("is turned off by EDGE_CACHE=off, as npm run dev sets", async () => {
+        env.EDGE_CACHE = "off";
+        await (await requestWorker("/v1/dispatch/2026-10-12")).finishBackgroundWork();
+        const get = vi.spyOn(env.dispatch, "get");
+
+        const { response } = await getJson("/v1/dispatch/2026-10-12");
+
+        expect(get).toHaveBeenCalled();
+        expect(response.headers.get("Cache-Control")).toBe("max-age=86400");
+      });
+
       it("keeps each day for its max-age", async () => {
         await (await requestWorker("/v1/dispatch/2026-10-12")).finishBackgroundWork();
         await saveEmiDailyFile("2026-10-12", {

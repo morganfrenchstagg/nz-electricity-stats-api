@@ -1,3 +1,4 @@
+import { env } from "cloudflare:workers";
 import { MiddlewareHandler } from "hono";
 
 // when a response was put in the cache (ms since the epoch), so the time it's spent there can be taken off its max-age
@@ -10,10 +11,12 @@ const CACHE_CONTROL_HEADER = "X-Edge-Cache-Control";
 // only saves the browser that made the request from asking again. this keeps each successful response with a max-age
 // in the data center's cache for that long, so e.g. a past day's dispatch is only read from R2 and rebuilt once per
 // data center rather than once per visitor. each data center has a cache of its own, and Cloudflare can drop entries
-// before they expire, so a miss just runs the route as usual
+// before they expire, so a miss just runs the route as usual. npm run dev turns it off with EDGE_CACHE=off, as wrangler
+// dev has a cache too (Cloudflare's own with --remote), which would keep answering with what the code returned before
+// it was changed
 export const edgeCache: MiddlewareHandler = async (c, next) => {
   const cache = typeof caches === "undefined" ? undefined : caches.default;
-  if (c.req.method !== "GET" || !cache) {
+  if (c.req.method !== "GET" || !cache || env.EDGE_CACHE === "off") {
     await next();
     return;
   }

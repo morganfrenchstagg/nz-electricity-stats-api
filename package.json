@@ -29,7 +29,7 @@
     "cf-typegen": "wrangler types",
     "check": "tsc && wrangler deploy --dry-run",
     "deploy": "wrangler deploy",
-    "dev": "wrangler dev",
+    "dev": "wrangler dev --var EDGE_CACHE:off",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "lint": "oxlint",

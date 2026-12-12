@@ -9,6 +9,8 @@ npm install
 npm run dev
 ```
 
+`npm run dev` (and `npm run dev -- --remote`, against the production stores) turns the edge cache off with `--var EDGE_CACHE:off`, so each request runs the code as it is now rather than getting a response cached before a change. Responses still have their `Cache-Control`, so hard-reload the browser after changing what a route returns.
+
 Pull requests must pass the type check, oxlint, oxfmt and the tests:
 
 ```
