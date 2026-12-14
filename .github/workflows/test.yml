@@ -33,6 +33,12 @@ jobs:
       - name: Check formatting
         run: npm run format:check
 
+      - name: Check for duplicated code
+        run: npm run duplicates
+
+      - name: Check for unused files, exports and dependencies
+        run: npm run knip
+
       - name: Test
         run: npm test -- --run
 

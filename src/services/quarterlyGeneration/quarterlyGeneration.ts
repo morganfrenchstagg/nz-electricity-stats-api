@@ -11,7 +11,7 @@ export const FIRST_AGGREGATED_QUARTER = "1997-10-01";
 // quarters after FIRST_AGGREGATED_QUARTER too. the metered data has no wind until July 2004, as the wind farms before
 // then were embedded in local networks, and MBIE's solar is distributed (rooftop) solar, which the map has the solar
 // API's estimate of from July 2015, when Himawari-8's readings begin
-export const MBIE_FUELS_UNTIL: Record<string, string> = {
+const MBIE_FUELS_UNTIL: Record<string, string> = {
   Wind: "2004-07-01",
   Solar: "2015-07-01",
 };

@@ -48,7 +48,7 @@ export function createApi() {
   });
 }
 
-export const MessageSchema = z.object({ message: z.string() }).openapi("Message");
+const MessageSchema = z.object({ message: z.string() }).openapi("Message");
 
 export function json<T extends z.ZodType>(description: string, schema: T) {
   return { description, content: { "application/json": { schema } } };

@@ -40,24 +40,7 @@ export type UnitDefinition = {
   combines?: string[];
 };
 
-export type LocationDefinition = {
+type LocationDefinition = {
   lat: number;
   long: number;
 };
-
-export async function getGeneratorUnits() {
-  const generators = await getGenerators();
-
-  const unitMap: Record<string, any> = {};
-  for (const generator of generators) {
-    for (const unit of generator.units) {
-      const unitObject = {
-        ...unit,
-        site: generator.site,
-      };
-      unitMap[unit.node] = unitObject;
-    }
-  }
-
-  return unitMap;
-}

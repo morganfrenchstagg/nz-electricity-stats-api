@@ -16,7 +16,8 @@
     "publish": true
   },
   "devDependencies": {
-    "@types/papaparse": "^5.5.2",
+    "jscpd": "^5.4.3",
+    "knip": "^6.56.0",
     "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
     "oxlint-tsgolint": "^7.0.2009",
@@ -30,8 +31,10 @@
     "check": "tsc && wrangler deploy --dry-run",
     "deploy": "wrangler deploy",
     "dev": "wrangler dev --var EDGE_CACHE:off",
+    "duplicates": "jscpd",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
+    "knip": "knip",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "test": "vitest",
@@ -45,7 +48,6 @@
     "domutils": "^4.1.2",
     "hono": "^5.0.0",
     "htmlparser2": "^12.0.0",
-    "papaparse": "^5.7.1",
     "zod": "^4.6.7"
   }
 }

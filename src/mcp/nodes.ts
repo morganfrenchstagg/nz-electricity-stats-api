@@ -24,7 +24,7 @@ export type UnitInfo = {
   combines?: string[];
 };
 
-export type Island = "North" | "South";
+type Island = "North" | "South";
 
 export type GxpInfo = {
   node: string;

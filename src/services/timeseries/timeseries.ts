@@ -3,7 +3,7 @@ import { LiveTail, Timeseries } from "../../models/timeseries";
 
 // how many of a day's latest intervals the live tail keeps: an hour of them, enough for clients that are up to date
 // (or a few intervals behind) to be answered from it rather than the whole day
-export const LIVE_TAIL_INTERVALS = 12;
+const LIVE_TAIL_INTERVALS = 12;
 
 // adds the dispatch's interval to the timeseries
 export function generateTimeseries(

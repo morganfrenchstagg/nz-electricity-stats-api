@@ -49,7 +49,7 @@ export type EmiDailyFileIntervals = Record<string, HistoricalDispatchRecord[]>;
 // a metered day's records for each trading period, by when it starts
 export type MeteredDayPeriods = Record<string, MeteredGenerationRecord[]>;
 
-export type DispatchDaySource = "emiDailyFile" | "meteredDay" | "liveDay";
+type DispatchDaySource = "emiDailyFile" | "meteredDay" | "liveDay";
 
 export type DispatchDay = {
   // each node's generation less load and price in each interval (or trading period)
