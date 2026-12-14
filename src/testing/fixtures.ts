@@ -42,7 +42,7 @@ export function emiBlobListing(blobs: ListedBlob[], nextMarker?: string): Respon
 export function downloadedDates(requests: Request[]): string[] {
   return requests
     .filter((request) => request.url.startsWith(EMI_DATASETS_FILES_URL))
-    .map((request) => request.url.split("/").slice(-1)[0].split("_")[0]);
+    .map((request) => request.url.split("/").slice(-1)[0]!.split("_")[0]!);
 }
 
 export function rtd(

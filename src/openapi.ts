@@ -42,7 +42,7 @@ export function createApi() {
   return new OpenAPIHono({
     defaultHook: (result, c) => {
       if (!result.success) {
-        return c.json({ message: result.error.issues[0].message }, 400);
+        return c.json({ message: result.error.issues[0]!.message }, 400);
       }
     },
   });

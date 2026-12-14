@@ -49,7 +49,7 @@ describe("the dispatch sync", () => {
 
     await worker.runCron(CRON.dispatch);
 
-    const [emiRequest] = worker.upstreams.requestsTo(EMI_RTD_URL);
+    const emiRequest = worker.upstreams.requestsTo(EMI_RTD_URL)[0]!;
     expect(emiRequest.headers.get("Ocp-Apim-Subscription-Key")).toBe(SECRETS.EMI_API_KEY);
 
     const response = await worker.fetch(`/v1/dispatch/${date}`);
@@ -60,13 +60,13 @@ describe("the dispatch sync", () => {
     expect(day.live).toBe(true);
     const column = (node: string) => day.series.indexOf(node) + 1;
     expect(day.data).toHaveLength(1);
-    const [row] = day.data;
+    const row = day.data[0]!;
     expect(row[0]).toBe(interval);
     // generation less load
     expect(row[column("HLY2201 HLY5")]).toBe(350);
     expect(row[column("ARA2201 ARA0")]).toBe(60);
     expect(row[column("OTA0221")]).toBe(-500);
-    expect(day.pricing[0][column("OTA0221")]).toBe(125);
+    expect(day.pricing[0]![column("OTA0221")]).toBe(125);
 
     expect(day.hvdc).toEqual({
       series: ["northFlow", "southFlow", "northLimit", "southLimit"],
@@ -121,7 +121,7 @@ describe("the dispatch sync", () => {
 
     await worker.runCron(CRON.dispatch);
 
-    const [slackRequest] = worker.upstreams.requestsTo(SECRETS.SLACK_WEBHOOK_URL);
+    const slackRequest = worker.upstreams.requestsTo(SECRETS.SLACK_WEBHOOK_URL)[0]!;
     expect(slackRequest.method).toBe("POST");
     const { text } = (await slackRequest.json()) as { text: string };
     expect(text).toContain("`HLY2201 HLY6`");

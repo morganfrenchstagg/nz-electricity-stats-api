@@ -69,8 +69,8 @@ export function getQuarterlyGeneration(monthly: DispatchAggregate[]): DispatchAg
         continue;
       }
       const fuels = new Map<string, number>();
-      for (const node in quarter.nodes) {
-        const net = quarter.nodes[node].g - quarter.nodes[node].l;
+      for (const [node, energy] of Object.entries(quarter.nodes)) {
+        const net = energy.g - energy.l;
         if (isUnitNode(node) && net > 0) {
           const { fuel } = getUnit(node);
           fuels.set(fuel, (fuels.get(fuel) ?? 0) + net);

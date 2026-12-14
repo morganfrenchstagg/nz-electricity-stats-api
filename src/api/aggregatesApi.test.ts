@@ -358,7 +358,7 @@ describe("aggregates api", () => {
         ["/v1/dispatch/aggregates/2026/weekly", "aggregate-weekly-2026"],
         ["/v1/dispatch/aggregates/2026/monthly", "aggregate-monthly-2026"],
         ["/v1/dispatch/aggregates/annual", "aggregate-annual"],
-      ]) {
+      ] as const) {
         await storeAggregate(key, aggregate("2026-01-01"));
         expect((await getJson(path)).json.data).toEqual([["2026-01-01", 1200, 2399.5, 9000]]);
       }

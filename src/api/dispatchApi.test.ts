@@ -58,7 +58,7 @@ describe("dispatch api", () => {
       const { json } = await getJson("/v1/dispatch/rtd");
 
       expect(json).toEqual(latestDispatch);
-      expect(requests[0].headers.get("Ocp-Apim-Subscription-Key")).toBe(env.EMI_API_KEY);
+      expect(requests[0]!.headers.get("Ocp-Apim-Subscription-Key")).toBe(env.EMI_API_KEY);
     });
   });
 

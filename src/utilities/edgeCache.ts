@@ -62,5 +62,5 @@ export function getMaxAge(cacheControl: string | null): number {
     return 0;
   }
   const match = cacheControl.match(/\bmax-age=(\d+)/);
-  return match ? +match[1] : 0;
+  return match ? +match[1]! : 0;
 }

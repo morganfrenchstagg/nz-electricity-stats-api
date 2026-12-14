@@ -170,8 +170,8 @@ export async function getPrices(api: ApiClient, args: PricesArgs) {
       return {
         requested: request,
         nodesUsed,
-        substation: getGxp(nodesUsed[0]).substation,
-        island: getGxp(nodesUsed[0]).island,
+        substation: getGxp(nodesUsed[0]!).substation,
+        island: getGxp(nodesUsed[0]!).island,
       };
     }),
     ...(found.length < requested.length
@@ -238,5 +238,5 @@ function average(values: number[]): number {
 
 // nearest rank, from sorted values
 function percentile(sorted: number[], percent: number): number {
-  return sorted[Math.max(0, Math.ceil((percent / 100) * sorted.length) - 1)];
+  return sorted[Math.max(0, Math.ceil((percent / 100) * sorted.length) - 1)]!;
 }

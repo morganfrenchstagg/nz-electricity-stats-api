@@ -92,7 +92,7 @@ describe("calculateDailyEnergy", () => {
     const intervals = fullDay("2026-04-05", () => [record("A", 10, 0)]);
     // the repeated hour shares timestamps with the first 02:00 hour
     for (let minutes = 0; minutes < 60; minutes += 5) {
-      intervals[`2026-04-05T02:${String(minutes).padStart(2, "0")}:00`].push(record("A", 10, 0));
+      intervals[`2026-04-05T02:${String(minutes).padStart(2, "0")}:00`]!.push(record("A", 10, 0));
     }
 
     expect(calculateDailyEnergy("2026-04-05", intervals).nodes["A"]).toEqual({ g: 250, l: 0 });
@@ -194,7 +194,7 @@ describe("calculateLiveDayEnergy", () => {
           ],
         ),
         true,
-      ).nodes["A"].g;
+      ).nodes["A"]!.g;
 
     // daylight saving starts at 02:00, so 12:00 is 11 hours into the day
     expect(today("2026-09-27", "01:55")).toBe(24);
@@ -402,7 +402,7 @@ describe("upsertDataPoint", () => {
       point("2026-10-01", 10),
     );
 
-    expect(updated.data.map((item) => [item.from, item.nodes.A.g])).toEqual([
+    expect(updated.data.map((item) => [item.from, item.nodes.A!.g])).toEqual([
       ["2026-10-01", 10],
       ["2026-10-02", 2],
       ["2026-10-03", 3],

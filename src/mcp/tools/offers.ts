@@ -106,7 +106,7 @@ export async function getOffers(api: ApiClient, args: OffersArgs) {
   const curve = bands.map(() => 0);
   const forecasts = new Map<string, number>();
   for (const period of periods) {
-    for (const [node, tranches] of Object.entries(offers.data[period])) {
+    for (const [node, tranches] of Object.entries(offers.data[period]!)) {
       const unit = getUnit(node);
       if (!matchesUnitFilter(unit, args)) {
         continue;
@@ -124,8 +124,8 @@ export async function getOffers(api: ApiClient, args: OffersArgs) {
         group.maxPrice = Math.max(group.maxPrice, tranche.price);
         bands.forEach((band, index) => {
           if (tranche.price <= band) {
-            group.atOrBelow[index] += tranche.megawatts;
-            curve[index] += tranche.megawatts;
+            group.atOrBelow[index]! += tranche.megawatts;
+            curve[index]! += tranche.megawatts;
           }
         });
       }
@@ -157,7 +157,7 @@ export async function getOffers(api: ApiClient, args: OffersArgs) {
     offeredMW: perPeriod(totalMw),
     supplyCurve: bands.map((band, index) => ({
       atOrBelowPrice: band,
-      mw: perPeriod(curve[index]),
+      mw: perPeriod(curve[index]!),
     })),
     groups: {
       columns: [
@@ -204,7 +204,7 @@ function parseTradingPeriods(input: string | undefined): [number, number] {
     return [1, 50];
   }
   const match = /^\s*(\d{1,2})\s*(?:-\s*(\d{1,2}))?\s*$/.exec(input);
-  const [first, last] = match ? [+match[1], +(match[2] ?? match[1])] : [0, 0];
+  const [first, last] = match ? [+match[1]!, +(match[2] ?? match[1]!)] : [0, 0];
   if (!match || first < 1 || last > 50 || first > last) {
     throw new ToolInputError(
       `Invalid trading_periods "${input}", expected a period from 1 to 50 (e.g. 37) or a range (e.g. 35-40)`,

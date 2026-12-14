@@ -103,7 +103,7 @@ function toUnitInfo(
     site: generator.site,
     operator: generator.operator,
     fuel: FUEL_NAMES[unit.fuel] ?? unit.fuel,
-    island: ISLANDS[generator.island ?? ""] ?? "North",
+    island: ISLANDS[generator.island] ?? "North",
     gridZone: generator.gridZone,
     capacity: unit.capacity,
     commissioned: unit.commissioned,
@@ -127,7 +127,7 @@ export function getUnit(node: string): UnitInfo {
   return {
     node,
     unit: node,
-    unitCode: node.split(" ")[1],
+    unitCode: node.split(" ")[1] ?? "",
     station: `Unknown (${node})`,
     site,
     operator: "Unknown",

@@ -15,7 +15,7 @@ export function mockFetch(routes: FetchRoutes): Request[] {
     if (!prefix) {
       throw new Error(`Unexpected fetch to ${request.url}`);
     }
-    return routes[prefix](request.clone());
+    return routes[prefix]!(request.clone());
   });
 
   return requests;

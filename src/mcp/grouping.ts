@@ -60,7 +60,7 @@ export function groupNodes(
   let renewable = 0;
 
   series.forEach((node, index) => {
-    const value = +values[index];
+    const value = +values[index]!;
     const isUnit = isUnitNode(node);
     if (metric === "generation" && isUnit && value > 0) {
       const unit = getUnit(node);
