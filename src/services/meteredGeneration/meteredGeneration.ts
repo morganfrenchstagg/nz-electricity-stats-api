@@ -73,7 +73,7 @@ export type MeteredFile = {
 
 // a day of metered generation and load: each node's energy over the day, and its average generation and load over each
 // trading period
-export type MeteredDay = {
+type MeteredDay = {
   energy: Record<string, NodeEnergy>; // MWh by node
   periods: Record<string, MeteredGenerationRecord[]>; // by when the trading period starts (see getTradingPeriodStarts)
 };
