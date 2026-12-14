@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { env } from "cloudflare:workers";
 import { checkForMissingUnits } from "../services/missingUnits/missingUnitChecker";
 import { fetchDataFromEmiApi } from "../clients/emiApi";
@@ -12,7 +13,11 @@ import {
   findUnitsOverCapacity,
   formatUnitsOverCapacityMessage,
 } from "../services/overCapacity/overCapacityChecker";
-import { RealTimeDispatch } from "../models/realTimeDispatch";
+import {
+  RealTimeDispatch,
+  RealTimeDispatchResponse,
+  realTimeDispatchResponseSchema,
+} from "../models/realTimeDispatch";
 import { CheckpointMetadata } from "../models/checkpointMetadata";
 
 export async function syncDispatch() {
@@ -31,9 +36,8 @@ export async function syncDispatch() {
     return;
   }
 
-  const response = await fetchDataFromEmiApi();
-  if (response.status === 200) {
-    const data = (await response.json()) as any[];
+  const data = await fetchLatestDispatch();
+  if (data) {
     const lastUpdatedRtd = data[0].FiveMinuteIntervalDatetime;
 
     console.log("Latest dispatch time from EMI RTD API: " + lastUpdatedRtd);
@@ -65,13 +69,36 @@ export async function syncDispatch() {
   await env.dispatch_kv.put("latestOutages", JSON.stringify(outagesByUnit));
 }
 
+// null when EMI fails, sends no dispatch (it sometimes returns []) or sends something unusable. each is skipped, so the
+// outages still refresh, and the stale data check alerts if it keeps happening
+async function fetchLatestDispatch(): Promise<RealTimeDispatchResponse | null> {
+  const response = await fetchDataFromEmiApi();
+  if (response.status !== 200) {
+    return null;
+  }
+  const json: unknown = await response.json();
+  if (Array.isArray(json) && json.length === 0) {
+    console.log("EMI RTD API returned no dispatch, skipping");
+    return null;
+  }
+  const parsed = realTimeDispatchResponseSchema.safeParse(json);
+  if (!parsed.success) {
+    console.error(
+      "EMI RTD API returned dispatch in an unexpected shape",
+      z.prettifyError(parsed.error),
+    );
+    return null;
+  }
+  return parsed.data;
+}
+
 function getNZDateTime(): Date {
   return new Date(new Date().toLocaleString("en-US", { timeZone: "Pacific/Auckland" }));
 }
 
-async function checkForMissingUnitsAndNotify(lastDispatch: any[]) {
+async function checkForMissingUnitsAndNotify(lastDispatch: RealTimeDispatch[]) {
   const missingUnitResponse = await checkForMissingUnits(
-    lastDispatch.map((item) => item.PointOfConnectionCode) as string[],
+    lastDispatch.map((item) => item.PointOfConnectionCode),
   );
 
   const previousMissingUnitResponse = await env.dispatch_kv.get("missingUnit");

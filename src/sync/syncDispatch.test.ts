@@ -13,7 +13,8 @@ import { saveLiveDay } from "../testing/dispatchDays";
 const latestDispatch = [rtd("ATI2201 ATI0", 50, 0, 120.5), rtd("ALB0331", 0, 20, 130)];
 
 function mockApis({
-  dispatch = latestDispatch,
+  // unknown, so a test can send something that isn't dispatch
+  dispatch = latestDispatch as unknown,
   dispatchStatus = 200,
   outages = [outage("ATI_0")] as PocpOutage[],
   outagesStatus = 200,
@@ -123,12 +124,21 @@ describe("syncDispatch", () => {
     );
   });
 
-  it("still refreshes outages when the EMI API fails", async () => {
-    mockApis({ dispatchStatus: 500, outages: [outage("ATI_0")] });
+  it.each([
+    { problem: "fails", dispatchStatus: 500, dispatch: latestDispatch },
+    { problem: "returns no nodes", dispatchStatus: 200, dispatch: [] },
+    {
+      problem: "returns a node without a price",
+      dispatchStatus: 200,
+      dispatch: [{ ...rtd("ATI2201 ATI0", 50, 0, 120.5), DollarsPerMegawattHour: null }],
+    },
+  ])("still refreshes outages when the EMI API $problem", async ({ dispatchStatus, dispatch }) => {
+    mockApis({ dispatchStatus, dispatch, outages: [outage("ATI_0")] });
 
     await syncDispatch();
 
     expect(await env.dispatch_kv.get("latestDispatchTime")).toBeNull();
+    expect(await env.dispatch_kv.get("latestDispatch")).toBeNull();
     expect(await readLiveDay("2026-10-14")).toBeNull();
     expect(JSON.parse((await env.dispatch_kv.get("latestOutages"))!)).toHaveProperty(
       "ATI2201 ATI0",
