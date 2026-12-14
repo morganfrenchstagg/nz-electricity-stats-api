@@ -2,5 +2,5 @@
   "path": ["src", "e2e"],
   "format": ["typescript"],
   "reporters": ["console"],
-  "threshold": 2.5
+  "threshold": 1.5
 }
