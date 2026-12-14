@@ -14,6 +14,11 @@
     "typescript/no-misused-promises": "error",
     // destructuring a field away (`const { id, ...rest } = row`) is how we omit one
     "no-unused-vars": ["error", { "ignoreRestSiblings": true }],
+    // adding a member to a union (a resolution, a source) should fail every switch that doesn't handle it yet, rather
+    // than fall through to its default
+    "typescript/switch-exhaustiveness-check": "error",
+    // with noUncheckedIndexedAccess on, a check the types say can't fail is a check that guards nothing
+    "typescript/no-unnecessary-condition": "error",
 
     // the rest of ESLint's and typescript-eslint's recommended sets that oxlint files outside correctness
     "no-array-constructor": "error",

@@ -81,7 +81,7 @@ export async function syncDailyDispatch() {
     await queueForReaggregation(batch.map((file) => file.date));
 
     // republished files are older than the checkpoint, so only move it forward
-    const lastDate = batch[batch.length - 1].date;
+    const lastDate = batch[batch.length - 1]!.date;
     if (!checkpoint || lastDate > checkpoint) {
       checkpoint = lastDate;
       await markSyncedThrough(checkpoint);
@@ -93,6 +93,17 @@ export async function syncDailyDispatch() {
   console.log("Finished syncing daily dispatch");
 }
 
+// the columns of an EMI daily file that are used
+type EmiDailyFileRow = {
+  IntervalDateTime: string;
+  PointOfConnectionCode: string;
+  UnitCode: string;
+  LoadMegawatts: string;
+  GenerationMegawatts: string;
+  InitialMegawatts: string;
+  DollarsPerMegawattHour: string;
+};
+
 async function downloadFileAndParse(url: string): Promise<EmiDailyFileIntervals> {
   const response = await fetch(url);
   if (!response.ok || !response.body) {
@@ -102,8 +113,9 @@ async function downloadFileAndParse(url: string): Promise<EmiDailyFileIntervals>
   const out: EmiDailyFileIntervals = {};
 
   // rows are converted as the file downloads, rather than holding the whole file in memory
-  const parser = new CsvRecordParser((item) => {
-    const time = item.IntervalDateTime.split(".")[0];
+  const parser = new CsvRecordParser((record) => {
+    const item = record as EmiDailyFileRow;
+    const time = item.IntervalDateTime.split(".")[0]!;
     (out[time] ??= []).push(
       item.UnitCode == "N/A"
         ? // a load node's initial MW is its load, so its generation (always 0) is kept as it is
@@ -158,7 +170,7 @@ async function getListOfEmiFiles(after: string | undefined): Promise<EmiDailyFil
     .filter((blob) => blob.name.endsWith("DispatchNodalPricesAndVolumes.csv"))
     .map((blob) => ({
       // e.g. .../2026/20261008_DispatchNodalPricesAndVolumes.csv
-      date: toIsoDate(blob.name.split("/").slice(-1)[0].split("_")[0]),
+      date: toIsoDate(blob.name.split("/").slice(-1)[0]!.split("_")[0]!),
       url: blob.url,
       lastModified: blob.lastModified,
     }))

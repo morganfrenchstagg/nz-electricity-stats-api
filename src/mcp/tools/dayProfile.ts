@@ -97,7 +97,7 @@ export async function getDayProfile(api: ApiClient, args: DayProfileArgs) {
   const minutes = Math.max(RESOLUTIONS[args.resolution ?? "30min"], intervalMinutes);
   // a live day is only so far, to the end of its latest interval, however many of the intervals before it are missing
   const hours = day.live
-    ? hoursToEndOfInterval(date, day.data[day.data.length - 1][0])
+    ? hoursToEndOfInterval(date, day.data[day.data.length - 1]![0])
     : hoursInNzDay(date);
 
   // each bucket's rows, summed by group, to average once they're all in

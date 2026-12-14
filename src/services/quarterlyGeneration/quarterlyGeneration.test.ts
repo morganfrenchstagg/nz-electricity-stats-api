@@ -31,9 +31,9 @@ describe("getQuarterlyGeneration", () => {
     ]);
     expect(data).toHaveLength(95);
     // MBIE's March 1974 quarter, whose net generation it gives as 4120.681 GWh
-    expect(data[0][0]).toBe("1974-01-01");
-    expect(byFuel(series, data[0]).Hydro).toBe(3201000);
-    const [, ...values] = data[0];
+    expect(data[0]![0]).toBe("1974-01-01");
+    expect(byFuel(series, data[0]!).Hydro).toBe(3201000);
+    const [, ...values] = data[0]!;
     expect(values.reduce((sum, value) => sum + value, 0)).toBeCloseTo(4120681.47, 0);
     expect(data.at(-1)![0]).toBe("1997-07-01");
   });
@@ -42,7 +42,7 @@ describe("getQuarterlyGeneration", () => {
   it("names MBIE's fuels as generators.json does, with the ones the dispatch data doesn't have as Other", () => {
     const { series, data } = getQuarterlyGeneration([]);
 
-    expect(byFuel(series, data[0])).toEqual({
+    expect(byFuel(series, data[0]!)).toEqual({
       Hydro: 3201000,
       Geothermal: 299500,
       Wind: 0,

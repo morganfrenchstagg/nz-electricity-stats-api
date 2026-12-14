@@ -100,7 +100,7 @@ describe("the API over HTTP", () => {
     const response = await worker.fetch("/v1/dispatch/rtd");
 
     expect(await response.json()).toEqual(rtd);
-    const [request] = worker.upstreams.requests;
+    const request = worker.upstreams.requests[0]!;
     expect(request.headers.get("Ocp-Apim-Subscription-Key")).toBe(SECRETS.EMI_API_KEY);
   });
 });

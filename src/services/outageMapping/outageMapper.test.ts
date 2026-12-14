@@ -252,6 +252,7 @@ describe("outageMapper", () => {
 
     const generatorDefinitions = [
       {
+        site: "BRR",
         units: [
           {
             unitCode: "BRR0",
@@ -280,6 +281,7 @@ describe("outageMapper", () => {
 
     const generatorDefinitions = [
       {
+        site: "TAM",
         units: [
           {
             unitCode: "TAM0",

@@ -41,8 +41,9 @@ export function toHvdcTimeseries(response: Em6HvdcResponse): HvdcTimeseries {
   const series = HVDC_SERIES;
   const rows = new Map<string, HvdcRow>();
 
-  series.forEach((name, index) => {
-    for (const [time, value] of response.data[EM6_SERIES[name]]) {
+  // every series is there, as isValidHvdcResponse checked before the response was kept
+  Object.values(EM6_SERIES).forEach((key, index) => {
+    for (const [time, value] of response.data[key]!) {
       const timestamp = formatEm6Time(time);
       if (!rows.has(timestamp)) {
         rows.set(timestamp, [timestamp, ...series.map(() => null)]);
@@ -92,16 +93,16 @@ export function toMeteredHvdcDays(records: Record<string, string>[]): Map<string
     const periods = days.get(date) ?? new Map<number, [number | null, number | null]>();
     days.set(date, periods);
 
-    for (const column in record) {
+    for (const [column, value] of Object.entries(record)) {
       const period = /^TP(\d+)$/i.exec(column);
-      if (!period || record[column].trim() === "") {
+      if (!period || value.trim() === "") {
         continue;
       }
 
-      const values = periods.get(+period[1]) ?? [null, null];
+      const values = periods.get(+period[1]!) ?? [null, null];
       // kWh over half an hour, as average MW
-      values[flow] = (values[flow] ?? 0) + Number(record[column]) / 500;
-      periods.set(+period[1], values);
+      values[flow] = (values[flow] ?? 0) + Number(value) / 500;
+      periods.set(+period[1]!, values);
     }
   }
 
@@ -111,7 +112,7 @@ export function toMeteredHvdcDays(records: Record<string, string>[]): Map<string
       const starts = getTradingPeriodStarts(date, Math.max(0, ...numbers));
       const data = numbers.map((period): HvdcRow => {
         const [north, south] = periods.get(period)!;
-        return [starts[period - 1], roundOrNull(north), roundOrNull(south), null, null];
+        return [starts[period - 1]!, roundOrNull(north), roundOrNull(south), null, null];
       });
       return [date, { series: HVDC_SERIES, data }];
     }),
@@ -132,14 +133,17 @@ export function mergeHvdcDays(
   }
 
   const limits = new Map(
-    em6?.data.map(([time, , , northLimit, southLimit]) => [time, [northLimit, southLimit]]),
+    em6?.data.map(([time, , , northLimit, southLimit]) => [
+      time,
+      [northLimit ?? null, southLimit ?? null],
+    ]),
   );
   return {
     series: metered.series,
     data: metered.data.map(([time, north, south]) => [
       time,
-      north,
-      south,
+      north ?? null,
+      south ?? null,
       ...(limits.get(time) ?? [null, null]),
     ]),
   };

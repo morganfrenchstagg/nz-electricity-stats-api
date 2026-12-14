@@ -113,7 +113,7 @@ export async function saveMeteredDay(date: string, periods: MeteredDayPeriods) {
 
 // adds the real-time dispatch's interval to its live day, and makes the live tail from it
 export async function saveLiveInterval(rtdData: RealTimeDispatch[]) {
-  const date = rtdData[0].FiveMinuteIntervalDatetime.slice(0, 10);
+  const date = rtdData[0]!.FiveMinuteIntervalDatetime.slice(0, 10);
   const day = await readLiveDay(date);
   const updated = generateTimeseries(day ?? { series: [], data: [], pricing: [] }, rtdData);
   // the day first, so the tail is never ahead of it
@@ -193,11 +193,11 @@ function toTimeseries(
   const data = [] as (string | number)[][];
   const pricing = [] as (string | number | null)[][];
 
-  for (const timestamp in intervals) {
+  for (const [timestamp, records] of Object.entries(intervals)) {
     const dataRow: (string | number)[] = [timestamp, ...series.map(() => 0)];
     const priceRow: (string | number | null)[] = [timestamp, ...series.map(() => null)];
 
-    for (const record of intervals[timestamp]) {
+    for (const record of records) {
       dataRow[columns.get(record.p)!] = +record.g - +record.l;
       priceRow[columns.get(record.p)!] = "c" in record ? +record.c : null;
     }

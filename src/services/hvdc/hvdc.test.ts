@@ -60,7 +60,7 @@ describe("toHvdcTimeseries", () => {
 
   it("leaves a series' value null in the half hours em6 has none for it", () => {
     const response = em6Hvdc();
-    response.data.dcs_flow = response.data.dcs_flow.slice(1);
+    response.data.dcs_flow = response.data.dcs_flow!.slice(1);
 
     expect(toHvdcTimeseries(response).data).toEqual([
       ["2026-10-28T20:00:00", 675, null, 1200, -648],

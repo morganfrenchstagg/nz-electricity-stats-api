@@ -108,13 +108,13 @@ describe("backfillFogp", () => {
     for (const date of days.slice(0, -1)) {
       await storeOffers(date, { withFogp: true });
     }
-    await storeOffers(days[days.length - 1]);
-    const requests = mockEmiOffers([{ date: days[days.length - 1], rows: [forecast(5)] }]);
+    await storeOffers(days[days.length - 1]!);
+    const requests = mockEmiOffers([{ date: days[days.length - 1]!, rows: [forecast(5)] }]);
 
     await backfillFogp();
 
-    expect(downloadedDates(requests)).toEqual([days[days.length - 1]]);
-    expect(await env.dispatch_kv.get(CHECKPOINT_KEY)).toBe(days[days.length - 1]);
+    expect(downloadedDates(requests)).toEqual([days[days.length - 1]!]);
+    expect(await env.dispatch_kv.get(CHECKPOINT_KEY)).toBe(days[days.length - 1]!);
   });
 
   it("moves on from the days EMI no longer has the offers for", async () => {

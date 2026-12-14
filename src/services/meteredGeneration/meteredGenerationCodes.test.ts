@@ -57,7 +57,7 @@ describe("meteredGenerationCodes.json", () => {
         expect(range.from <= range.to, code).toBe(true);
       }
       for (let i = 1; i < ranges.length; i++) {
-        expect(ranges[i - 1].to < ranges[i].from, code).toBe(true);
+        expect(ranges[i - 1]!.to < ranges[i]!.from, code).toBe(true);
       }
     }
   });

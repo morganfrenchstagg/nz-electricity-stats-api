@@ -60,8 +60,8 @@ export function rtd(interval: string, nodes: RtdNode[]) {
 export function em6Hvdc(date: string) {
   const [year, month, day] = date.split("-").map(Number);
   const series = (first: number, second: number) => [
-    [{ year, month: month - 1, day, hour: 0, minute: 0 }, first],
-    [{ year, month: month - 1, day, hour: 0, minute: 30 }, second],
+    [{ year, month: month! - 1, day, hour: 0, minute: 0 }, first],
+    [{ year, month: month! - 1, day, hour: 0, minute: 30 }, second],
   ];
 
   return {

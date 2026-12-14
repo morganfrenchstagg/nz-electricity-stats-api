@@ -69,7 +69,8 @@ const deltaRoute = createRoute({
 
 app.openapi(deltaRoute, async (c) => {
   const rtdData = await fetchCachedDataFromEmiApi();
-  if (!rtdData) {
+  const latest = rtdData?.[0];
+  if (!rtdData || !latest) {
     return getServiceUnavailableResponse(c, "Live dispatch data is temporarily unavailable");
   }
 
@@ -79,7 +80,7 @@ app.openapi(deltaRoute, async (c) => {
 
   return c.json(
     {
-      lastUpdated: rtdData[0].FiveMinuteIntervalDatetime,
+      lastUpdated: latest.FiveMinuteIntervalDatetime,
       missingUnits: missingUnits,
     },
     200,
@@ -240,12 +241,14 @@ function getMaxAge(day: DispatchDay, isToday: boolean): number {
 
 // date is in the format 20261008
 async function getHvdcDay(date: string): Promise<HvdcTimeseries> {
-  const [metered, em6] = await Promise.all(
-    [METERED_HVDC_DAY_PREFIX + date, EM6_HVDC_DAY_PREFIX + date].map(async (key) => {
-      const file = await env.dispatch.get(key);
-      return file ? ((await file.json()) as HvdcTimeseries) : null;
-    }),
-  );
+  const read = async (key: string) => {
+    const file = await env.dispatch.get(key);
+    return file ? ((await file.json()) as HvdcTimeseries) : null;
+  };
+  const [metered, em6] = await Promise.all([
+    read(METERED_HVDC_DAY_PREFIX + date),
+    read(EM6_HVDC_DAY_PREFIX + date),
+  ]);
   return mergeHvdcDays(metered, em6);
 }
 

@@ -46,7 +46,7 @@ describe("syncDispatch", () => {
 
     await syncDispatch();
 
-    expect(requests[0].headers.get("Ocp-Apim-Subscription-Key")).toBe(env.EMI_API_KEY);
+    expect(requests[0]!.headers.get("Ocp-Apim-Subscription-Key")).toBe(env.EMI_API_KEY);
     // records when it last got new data, for the stale data check
     expect(await env.dispatch_kv.getWithMetadata("latestDispatchTime")).toEqual({
       value: JSON.stringify("2026-10-14T22:00:00"),
@@ -165,7 +165,7 @@ describe("syncDispatch", () => {
 
       await syncDispatch();
 
-      const [slackRequest] = slackRequests(requests);
+      const slackRequest = slackRequests(requests)[0]!;
       expect(slackRequest.method).toBe("POST");
       expect(((await slackRequest.json()) as { text: string }).text).toContain(
         "Missing unit in generator list: `XYZ2201 XYZ0`",
@@ -194,7 +194,7 @@ describe("syncDispatch", () => {
 
     await syncDispatch();
 
-    const [slackRequest] = requests.filter((request) => request.url === env.SLACK_WEBHOOK_URL);
+    const slackRequest = requests.find((request) => request.url === env.SLACK_WEBHOOK_URL)!;
     expect(((await slackRequest.json()) as { text: string }).text).toContain(
       "*Ātiamuri* (`ATI2201 ATI0`) is generating *50 MW*, a new record",
     );

@@ -112,6 +112,7 @@ export async function getCurrentState(api: ApiClient, args: LiveArgs, now = new 
     node: string;
     price: number;
   }[];
+  const [firstPrice] = gxpPrices;
   const hvdc = dispatch.hvdc.data.at(-1) ?? (await getPreviousDayHvdc(api, time as string));
   const priceAt = (request: string) =>
     prices[dispatch.series.indexOf(resolvePriceNode(request, dispatch.series) ?? "")] ?? null;
@@ -124,8 +125,8 @@ export async function getCurrentState(api: ApiClient, args: LiveArgs, now = new 
       columns: ["group", "MW", "share_%", "capacity_in_service_MW", "out_for_outages_MW"],
       rows: groups.map((group, index) => [
         group,
-        rows[0][index + 1],
-        total === 0 ? 0 : round((Number(rows[0][index + 1]) / total) * 100, 1),
+        rows[0]![index + 1],
+        total === 0 ? 0 : round((Number(rows[0]![index + 1]) / total) * 100, 1),
         round(valueFor(capacity, group) ?? 0, 1),
         round(valueFor(out, group) ?? 0, 1),
       ]),
@@ -153,10 +154,12 @@ export async function getCurrentState(api: ApiClient, args: LiveArgs, now = new 
       OTA2201: priceAt("OTA2201"),
       BEN2201: priceAt("BEN2201"),
       lowest: describePrice(
-        gxpPrices.reduce((min, price) => (price.price < min.price ? price : min), gxpPrices[0]),
+        firstPrice &&
+          gxpPrices.reduce((min, price) => (price.price < min.price ? price : min), firstPrice),
       ),
       highest: describePrice(
-        gxpPrices.reduce((max, price) => (price.price > max.price ? price : max), gxpPrices[0]),
+        firstPrice &&
+          gxpPrices.reduce((max, price) => (price.price > max.price ? price : max), firstPrice),
       ),
     },
     notes: [

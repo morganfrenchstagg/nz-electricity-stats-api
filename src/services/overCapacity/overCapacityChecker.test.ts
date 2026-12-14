@@ -5,7 +5,7 @@ import { GeneratorDefinition, UnitDefinition } from "../../clients/generators";
 import { rtd } from "../../testing/fixtures";
 
 function unit(name: string, node: string, capacity: number): UnitDefinition {
-  return { name, unitCode: node.split(" ")[1], node, capacity, fuel: "Solar", fuelCode: "SOL" };
+  return { name, unitCode: node.split(" ")[1]!, node, capacity, fuel: "Solar", fuelCode: "SOL" };
 }
 
 const generators: GeneratorDefinition[] = [

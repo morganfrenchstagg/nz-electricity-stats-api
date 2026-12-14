@@ -39,10 +39,10 @@ export function calculateDailyEnergy(
   const load = new Map<string, number>();
   let samples = 0;
 
-  for (const timestamp in intervals) {
+  for (const records of Object.values(intervals)) {
     const runsByNode = new Map<string, number>();
 
-    for (const record of intervals[timestamp]) {
+    for (const record of records) {
       generation.set(record.p, (generation.get(record.p) ?? 0) + +record.g);
       load.set(record.p, (load.get(record.p) ?? 0) + +record.l);
       runsByNode.set(record.p, (runsByNode.get(record.p) ?? 0) + 1);
@@ -128,17 +128,17 @@ export function sumDataPoints(
   const nodes = {} as Record<string, NodeEnergy>;
 
   for (const dataPoint of dataPoints) {
-    for (const node in dataPoint.nodes) {
+    for (const [node, energy] of Object.entries(dataPoint.nodes)) {
       const existing = nodes[node] ?? { g: 0, l: 0 };
       nodes[node] = {
-        g: existing.g + dataPoint.nodes[node].g,
-        l: existing.l + dataPoint.nodes[node].l,
+        g: existing.g + energy.g,
+        l: existing.l + energy.l,
       };
     }
   }
 
-  for (const node in nodes) {
-    nodes[node] = { g: round(nodes[node].g), l: round(nodes[node].l) };
+  for (const [node, energy] of Object.entries(nodes)) {
+    nodes[node] = { g: round(energy.g), l: round(energy.l) };
   }
 
   return { from, to, nodes };
@@ -202,9 +202,10 @@ export function toTimeseries(
   // a node with no data for a period didn't generate or consume anything, so is 0
   const data = aggregate.data.map((dataPoint): [string, ...number[]] => [
     dataPoint.from,
-    ...series.map((node) =>
-      dataPoint.nodes[node] ? round(dataPoint.nodes[node].g - dataPoint.nodes[node].l) : 0,
-    ),
+    ...series.map((node) => {
+      const energy = dataPoint.nodes[node];
+      return energy ? round(energy.g - energy.l) : 0;
+    }),
   ]);
 
   return { series, data };
@@ -232,7 +233,7 @@ export function hoursInNzDay(date: string): number {
 // without an offset, e.g. 2026-10-12T13:05:00). the clock is an hour off from 03:00 on the days daylight saving
 // starts and ends (the repeated hour's intervals share timestamps, so only its first occurrence is counted)
 export function hoursToEndOfInterval(date: string, timestamp: string): number {
-  const [hour, minute] = timestamp.slice(11, 16).split(":").map(Number);
+  const [hour, minute] = timestamp.slice(11, 16).split(":").map(Number) as [number, number];
   const clockHours = hour + (minute + 5) / 60;
   return hour >= 3 ? clockHours + hoursInNzDay(date) - 24 : clockHours;
 }
@@ -282,7 +283,7 @@ export function getIsoWeek(date: string): { year: string; from: string; to: stri
 
 // month is in the format 2026-10
 export function getMonthBounds(month: string): { from: string; to: string } {
-  const [year, monthNumber] = month.split("-").map(Number);
+  const [year, monthNumber] = month.split("-").map(Number) as [number, number];
   return {
     from: `${month}-01`,
     to: formatDate(Date.UTC(year, monthNumber, 0)),
@@ -299,12 +300,12 @@ export function getDatesBetween(from: string, to: string): string[] {
 
 // dates are in the format 2026-10-08, and are treated as calendar dates (no timezone)
 function parseDate(date: string): number {
-  const [year, month, day] = date.split("-").map(Number);
+  const [year, month, day] = date.split("-").map(Number) as [number, number, number];
   return Date.UTC(year, month - 1, day);
 }
 
 function formatDate(epochMs: number): string {
-  return new Date(epochMs).toISOString().split("T")[0];
+  return new Date(epochMs).toISOString().slice(0, 10);
 }
 
 function round(value: number): number {

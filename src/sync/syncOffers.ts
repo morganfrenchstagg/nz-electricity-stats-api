@@ -53,7 +53,7 @@ export async function syncOffers() {
     );
 
     const metadata: CheckpointMetadata = { updatedAt: Date.now() };
-    await env.dispatch_kv.put("latestSyncedOffers", batch[batch.length - 1].date, { metadata });
+    await env.dispatch_kv.put("latestSyncedOffers", batch[batch.length - 1]!.date, { metadata });
     console.log("Synced " + batch.map((file) => file.date).join(", "));
   }
 
@@ -132,7 +132,7 @@ export async function getListOfEmiFiles(): Promise<OffersFile[]> {
   return blobs
     .filter((blob) => blob.name.endsWith("_Offers.csv"))
     .map((blob) => ({
-      date: blob.name.split("/").slice(-1)[0].split("_")[0],
+      date: blob.name.split("/").slice(-1)[0]!.split("_")[0]!,
       url: blob.url,
     }));
 }

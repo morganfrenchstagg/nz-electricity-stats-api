@@ -48,8 +48,8 @@ export function findDailyRecords(
 ): Record<string, GenerationRecord> {
   const records = {} as Record<string, GenerationRecord>;
 
-  for (const time in intervals) {
-    for (const record of intervals[time]) {
+  for (const [time, intervalRecords] of Object.entries(intervals)) {
+    for (const record of intervalRecords) {
       const mw = +record.g;
       if (isGeneratingUnit(record.p) && mw > 0 && mw > (records[record.p]?.mw ?? 0)) {
         records[record.p] = { mw, time };
@@ -66,9 +66,10 @@ export function mergeRecords(
   b: Record<string, GenerationRecord>,
 ): Record<string, GenerationRecord> {
   const merged = { ...a };
-  for (const node in b) {
-    if (!merged[node] || b[node].mw > merged[node].mw) {
-      merged[node] = b[node];
+  for (const [node, record] of Object.entries(b)) {
+    const existing = merged[node];
+    if (!existing || record.mw > existing.mw) {
+      merged[node] = record;
     }
   }
   return merged;
@@ -158,8 +159,8 @@ function formatMw(mw: number, decimals = 1): string {
 
 // 2024-03-03T18:30:00 => 6:30pm on 3 March 2024
 function formatTime(time: string): string {
-  const [year, month, day] = getDate(time).split("-").map(Number);
-  const [hours, minutes] = time.slice(11, 16).split(":").map(Number);
+  const [year, month, day] = getDate(time).split("-").map(Number) as [number, number, number];
+  const [hours, minutes] = time.slice(11, 16).split(":").map(Number) as [number, number];
   return `${hours % 12 || 12}:${String(minutes).padStart(2, "0")}${hours < 12 ? "am" : "pm"} on ${day} ${MONTHS[month - 1]} ${year}`;
 }
 

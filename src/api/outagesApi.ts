@@ -51,7 +51,7 @@ const OutagesByUnitSchema = z
 function toResponse(outagesByUnit: Record<string, PocpOutage[]>) {
   const output = {} as z.infer<typeof OutagesByUnitSchema>;
   for (const unit in outagesByUnit) {
-    output[unit] = outagesByUnit[unit].map((a) => {
+    output[unit] = outagesByUnit[unit]!.map((a) => {
       return {
         outageBlock: a.outageBlock,
         timeStart: a.timeStart,

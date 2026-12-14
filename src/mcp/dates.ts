@@ -34,7 +34,7 @@ function parse(input: string): [string, string | undefined, string | undefined] 
   if (!isValid) {
     throw new InvalidDateError(`Invalid date "${input}", expected YYYY, YYYY-MM or YYYY-MM-DD`);
   }
-  return [year, month, day];
+  return [year!, month, day];
 }
 
 export function addDays(date: string, days: number): string {
