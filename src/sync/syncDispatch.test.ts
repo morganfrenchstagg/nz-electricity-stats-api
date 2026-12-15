@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { syncDispatch } from "./syncDispatch";
 import { checkForMissingUnits } from "../services/missingUnits/missingUnitChecker";
+import { findNewlyMissingUnits } from "../services/missingUnits/missingUnitAlerts";
 import { mockFetch } from "../testing/fetchMock";
 import { EMI_RTD_URL, outage, POCP_OUTAGES_URL, rtd } from "../testing/fixtures";
 import { RealTimeDispatch } from "../models/realTimeDispatch";
@@ -147,16 +148,19 @@ describe("syncDispatch", () => {
 
   describe("missing units", () => {
     const unknownUnit = rtd("XYZ2201 XYZ0", 10, 0, 100);
+    const alertsKey = "missingUnitAlerts";
 
     function slackRequests(requests: Request[]) {
       return requests.filter((request) => request.url === env.SLACK_WEBHOOK_URL);
     }
 
-    async function storeMissingUnitsFor(dispatch: RealTimeDispatch[]) {
-      const missingUnits = await checkForMissingUnits(
+    // records what's missing from the dispatch as already alerted
+    async function storeAlertsFor(dispatch: RealTimeDispatch[]) {
+      const missing = await checkForMissingUnits(
         dispatch.map((item) => item.PointOfConnectionCode),
       );
-      await env.dispatch_kv.put("missingUnit", JSON.stringify(missingUnits));
+      const { alerts } = findNewlyMissingUnits(missing, {}, Date.now());
+      await env.dispatch_kv.put(alertsKey, JSON.stringify(alerts));
     }
 
     it("records missing units without notifying on the first sync", async () => {
@@ -165,25 +169,27 @@ describe("syncDispatch", () => {
       await syncDispatch();
 
       expect(slackRequests(requests)).toEqual([]);
-      const missingUnits = JSON.parse((await env.dispatch_kv.get("missingUnit"))!);
-      expect(missingUnits.generation.notInGeneratorList).toEqual(["XYZ2201 XYZ0"]);
+      expect(JSON.parse((await env.dispatch_kv.get(alertsKey))!)).toHaveProperty(
+        "notInGeneratorList:XYZ2201 XYZ0",
+        Date.now(),
+      );
     });
 
-    it("notifies Slack when the missing units change", async () => {
-      await storeMissingUnitsFor(latestDispatch);
+    it("notifies Slack about only the newly missing units", async () => {
+      await storeAlertsFor(latestDispatch);
       const requests = mockApis({ dispatch: [...latestDispatch, unknownUnit] });
 
       await syncDispatch();
 
       const slackRequest = slackRequests(requests)[0]!;
       expect(slackRequest.method).toBe("POST");
-      expect(((await slackRequest.json()) as { text: string }).text).toContain(
+      expect(((await slackRequest.json()) as { text: string }).text).toBe(
         "Missing unit in generator list: `XYZ2201 XYZ0`",
       );
     });
 
-    it("doesn't notify Slack when the missing units are unchanged", async () => {
-      await storeMissingUnitsFor([...latestDispatch, unknownUnit]);
+    it("doesn't notify Slack about units it's already notified about", async () => {
+      await storeAlertsFor([...latestDispatch, unknownUnit]);
       const requests = mockApis({ dispatch: [...latestDispatch, unknownUnit] });
 
       await syncDispatch();
