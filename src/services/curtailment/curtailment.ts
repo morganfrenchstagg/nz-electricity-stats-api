@@ -1,5 +1,5 @@
 import { HistoricalDispatchRecord } from "../../models/historicalDispatchRecord";
-import { tradingPeriodOf } from "./tradingPeriod";
+import { intervalEndOf, tradingPeriodOf } from "./tradingPeriod";
 
 type Tranche = { tranche: number; megawatts: number; price: number };
 
@@ -21,7 +21,9 @@ export type CurtailmentCause = "price" | "release" | "other";
 export type CurtailmentDay = {
   date: string; // YYYY-MM-DD
   series: string[]; // the units with a forecast of generation potential that day
-  data: [string, ...number[]][]; // [the interval's NZ time, then each unit's curtailment (MW)]
+  // [the interval's NZ time, then each unit's curtailment (MW)]. stored at each interval's start, and served at its end
+  // (see atDispatchedTimes)
+  data: [string, ...number[]][];
   energy: Record<string, Record<CurtailmentCause, number>>; // each unit's curtailment over the day (MWh), by cause
 };
 
@@ -92,6 +94,35 @@ export function calculateCurtailment(
   }
 
   return { date, series, data, energy };
+}
+
+/**
+ * A day's curtailment at the times its units were dispatched to be at: each interval's at its end, the next interval's
+ * start, beside what dispatch days have for each unit then (its MW at the start of that interval). Midnight's is the last
+ * interval of the day before, when there's curtailment for it, with its units in the day's series. The energy is still
+ * the day's intervals'.
+ */
+export function atDispatchedTimes(
+  day: CurtailmentDay,
+  dayBefore: CurtailmentDay | null,
+): CurtailmentDay {
+  const lastBefore = dayBefore?.data.at(-1);
+  const midnight: CurtailmentDay["data"] = lastBefore
+    ? [
+        [
+          lastBefore[0],
+          ...day.series.map((unit) => {
+            const index = dayBefore!.series.indexOf(unit);
+            return index === -1 ? 0 : lastBefore[index + 1]!;
+          }),
+        ] as [string, ...number[]],
+      ]
+    : [];
+
+  const data = [...midnight, ...day.data]
+    .map(([interval, ...values]) => [intervalEndOf(interval), ...values] as [string, ...number[]])
+    .filter(([time]) => time.startsWith(day.date));
+  return { ...day, data };
 }
 
 function curtailmentOf(
