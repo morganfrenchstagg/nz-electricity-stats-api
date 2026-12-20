@@ -6,6 +6,7 @@ import { registerEnergyTool } from "./tools/energy";
 import { registerGeneratorTools } from "./tools/generators";
 import { registerLiveTool } from "./tools/live";
 import { registerOffersTool } from "./tools/offers";
+import { registerCurtailmentTool } from "./tools/curtailment";
 import { registerOutagesTool } from "./tools/outages";
 import { registerPricesTool } from "./tools/prices";
 
@@ -18,6 +19,7 @@ What the data covers:
 - Wholesale prices from 11 September 2020.
 - The HVDC link's flows between the islands from August 1997.
 - Generators' energy offers from October 2019, and generation outages from about 14 days ago to 3 days ahead.
+- Wind and solar curtailment (what they could have generated but weren't dispatched to) from August 2023.
 - EMI publishes each day's dispatch the day after, so today (and sometimes yesterday) come from the live dispatch and the latest periods can be incomplete.
 
 Units and conventions: energy in GWh (1 GWh = 1,000 MWh), power in MW, prices in $/MWh (NZD, the real-time dispatch prices, before final pricing). Dates are NZ trading dates and times are NZ local time (Pacific/Auckland) without an offset unless one is given. Fuels are Hydro, Geothermal, Gas, Coal/Gas (Huntly's Rankine units), Wind, Solar, Battery and Diesel, and renewables are hydro, geothermal, wind and solar.
@@ -28,7 +30,7 @@ Choosing a tool:
 - Prices over up to a month: get_prices.
 - Right now: get_current_state.
 - Station details, names and codes: search_generators. Installed capacity over time: get_generating_capacity.
-- Outages: get_outages. The offer stack: get_offers.
+- Outages: get_outages. The offer stack: get_offers. Curtailed or spilled wind and solar: get_curtailment.
 
 The tools do the grouping and arithmetic, so prefer one call with the right group_by and range over many small calls. State the period and any caveats in the notes (e.g. incomplete periods) when you answer.
 
@@ -54,6 +56,7 @@ export function createMcpServer(fetchApi: FetchApi): McpServer {
   registerGeneratorTools(server);
   registerOutagesTool(server, api);
   registerOffersTool(server, api);
+  registerCurtailmentTool(server, api);
 
   return server;
 }

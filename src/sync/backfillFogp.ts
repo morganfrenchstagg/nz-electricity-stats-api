@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { downloadFileAndParse, getListOfEmiFiles, MAX_CONCURRENT_DOWNLOADS } from "./syncOffers";
 
 // every day up to this date (YYYYMMDD) with an offers file has been given a fogp file
-const CHECKPOINT_KEY = "latestBackfilledFogp";
+export const FOGP_BACKFILLED_THROUGH_KEY = "latestBackfilledFogp";
 
 // EMI's offers have no forecasts of generation potential before 24 October 2019, so the days before then are left
 // without a fogp file
@@ -26,7 +26,8 @@ export async function backfillFogp() {
   console.log("Backfilling FOGP");
   const startTime = Date.now();
 
-  const checkpoint = (await env.dispatch_kv.get(CHECKPOINT_KEY)) ?? LAST_DATE_WITHOUT_FOGP;
+  const checkpoint =
+    (await env.dispatch_kv.get(FOGP_BACKFILLED_THROUGH_KEY)) ?? LAST_DATE_WITHOUT_FOGP;
   const [offerDates, fogpDates] = await Promise.all([
     listDatesAfter("offers-", checkpoint),
     listDatesAfter("fogp-", checkpoint),
@@ -59,12 +60,12 @@ export async function backfillFogp() {
       }),
     );
 
-    await env.dispatch_kv.put(CHECKPOINT_KEY, batch[batch.length - 1].date);
+    await env.dispatch_kv.put(FOGP_BACKFILLED_THROUGH_KEY, batch[batch.length - 1].date);
     console.log("Backfilled FOGP for " + batch.map((file) => file.date).join(", "));
   }
 
   // every day with an offers file now has a fogp file (or EMI no longer has its offers), so the next run starts after them
-  await env.dispatch_kv.put(CHECKPOINT_KEY, offerDates[offerDates.length - 1]);
+  await env.dispatch_kv.put(FOGP_BACKFILLED_THROUGH_KEY, offerDates[offerDates.length - 1]);
   console.log("Finished backfilling FOGP");
 }
 

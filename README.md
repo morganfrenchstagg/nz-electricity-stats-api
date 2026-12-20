@@ -28,7 +28,7 @@ The document is generated from the routes, which are [`@hono/zod-openapi`](https
 
 The API republishes data from:
 
-- [Electricity Market Information (EMI)](https://www.emi.ea.govt.nz): real-time dispatch, nodal prices and volumes, metered generation, load and HVDC flows, and bids and offers (`/v1/dispatch`, `/v1/offers`). Dispatch before 11 September 2020 comes from metered generation and load (see below). © [Electricity Authority](https://www.ea.govt.nz/copyright-disclaimer-transparency/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- [Electricity Market Information (EMI)](https://www.emi.ea.govt.nz): real-time dispatch, nodal prices and volumes, metered generation, load and HVDC flows, and bids and offers (`/v1/dispatch`, `/v1/offers`, and the curtailment calculated from them, `/v1/curtailment`). Dispatch before 11 September 2020 comes from metered generation and load (see below). © [Electricity Authority](https://www.ea.govt.nz/copyright-disclaimer-transparency/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - [Transpower open data](https://data-transpower.opendata.arcgis.com/): transmission lines (`/v1/transmission-lines`). © [Transpower New Zealand](https://www.transpower.co.nz), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - Transpower's [Planned Outage Coordination Process (POCP)](https://customerportal.transpower.co.nz/pocp/outages): generation outages (`/v1/outages` and `/v1/outages/:date`).
 - [em6](https://www.em6.co.nz): the HVDC's flows and transfer limits in each half hour (`hvdc` in `/v1/dispatch/:date` and `/v1/dispatch/aggregates`, see below).
@@ -99,6 +99,22 @@ Intermittent units (wind, some solar) also give a forecast of generation potenti
 
 EMI's offers have FOGP from 24 October 2019, so `fogp` is empty before then. The days synced before late October 2026 didn't keep it, so they're being backfilled from EMI's offers files, oldest first, and `fogp` is empty for the ones that haven't been yet.
 
+## Curtailment
+
+`/v1/curtailment/:date` (or `latest`) has how much more each wind and solar unit could have generated than it was dispatched to in each 5-minute interval of an NZ day (MW), and over the day (MWh) by why. `/v1/curtailment?from=&to=&resolution=daily|monthly` has each unit's MWh in each day or month of a range, from the monthly files the sync keeps alongside the days.
+
+What a unit could have generated is its own forecast of generation potential (FOGP, see above) for the trading period, up to what it offered. While a unit is curtailed, that's what the market system itself takes it to be: RTD's case files (EMI's `DispatchAndPricing/CaseFiles/RTD`) have each intermittent unit's `IGPOTENTIALMW`, which is its FOGP while it's curtailed and its SCADA output otherwise. Over 1-9 December 2026, this is within 1% of what those give for Kaiwera Downs (10 MWh a day out on average). It's still a forecast, though: tested on intervals that weren't curtailed, a half hour is often 10-15% out either way, but it isn't biased.
+
+A unit is curtailed when it's dispatched under what it offered and either
+
+- **price**: its offers are why. It's dispatched to at least the MW it offered under the nodal price, so it's held at its cheaper tranches (e.g. Kaiwera Downs offers 21 MW at $0-0.01 and the rest at a few dollars, so it sits at 21 MW while the Southland price is under that) or partly dispatched in the tranche setting the price
+- **release**: the price has gone back over its offers, and it's being stepped back up to what it can generate. The market system dispatches it 15 MW over what it's generating each interval rather than letting it straight there
+- **other**: it's dispatched under what it's generating without its offers being why, e.g. a constraint
+
+Otherwise it's generating what it can, even when that's under its forecast (wind persistence: RTD dispatches an intermittent unit to what it's generating when it isn't curtailed). A unit left out of an interval was at 0 MW, as EMI's files leave out units at 0 MW initial and dispatched, and is priced at its point of connection.
+
+This needs what each unit was dispatched to, not just its initial MW (`g`), so the daily files keep it as `d` where the two differ. Files stored before that are downloaded again, back to 1 August 2023 (when Kaiwera Downs was commissioned), and each day's curtailment is calculated once its file has been and its offers have been synced, so it starts from then.
+
 ## MCP server
 
 `/mcp` is an [MCP](https://modelcontextprotocol.io) server, so an agent can answer questions about the market (e.g. "what share of generation was renewable each year since 2000?" or "when did prices spike yesterday?") from the API. To add it to Claude Code:
@@ -117,6 +133,7 @@ Its tools request the `/v1` routes from the worker itself, rather than over the 
 - `get_current_state`: the latest interval's generation against the capacity in service and out for outages, demand, the HVDC and prices
 - `search_generators` and `get_generating_capacity`: stations and units, and the capacity in service on a date (from `generators.json`)
 - `get_outages` and `get_offers`: generation outages, and the offer stack as a supply curve
+- `get_curtailment`: wind and solar curtailment by station, operator and so on, by cause, and by day or month (from `/v1/curtailment`)
 
 A unit's node is generation while it's above 0, and demand while it's below (e.g. a battery charging, or the dispatchable loads at Kawerau until 2021), along with what's taken at grid exit points, so generation less demand is the grid's losses (about 3-5%). EMI's daily dispatch files leave out nodes with no generation or load, which includes the 220kV reference nodes, so prices for a node a day doesn't have are from the nearest one at its substation (e.g. `OTA0221` for `OTA2201`), and each result says which.
 

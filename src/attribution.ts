@@ -7,7 +7,7 @@ export const ATTRIBUTION = {
   sources: [
     {
       data: "Real-time dispatch, nodal prices and volumes, metered generation, load and HVDC flows, and bids and offers",
-      endpoints: ["/v1/dispatch", "/v1/offers"],
+      endpoints: ["/v1/dispatch", "/v1/offers", "/v1/curtailment"],
       source: { name: "Electricity Market Information (EMI)", url: "https://www.emi.ea.govt.nz" },
       copyright: {
         holder: "Electricity Authority",

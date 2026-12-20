@@ -9,6 +9,8 @@ import { syncHvdc } from "./sync/syncHvdc";
 import { syncHvdcHistory } from "./sync/syncHvdcHistory";
 import { backfillFogp } from "./sync/backfillFogp";
 import { checkForStaleData } from "./sync/staleDataCheck";
+import { backfillDispatched } from "./sync/backfillDispatched";
+import { syncCurtailment } from "./sync/syncCurtailment";
 
 async function scheduled(controller: ScheduledController) {
   switch (controller.cron) {
@@ -44,6 +46,15 @@ async function scheduled(controller: ScheduledController) {
     // offers sync's time. it only writes the fogp files the offers sync hasn't, so it can run alongside the others
     case "25 * * * *":
       await backfillFogp();
+      break;
+    // downloads EMI's daily files again for the days stored before they kept what each unit was dispatched to, which
+    // the curtailment needs. it only rewrites days the daily sync isn't about to, as it stops at the synced-through day
+    case "35 * * * *":
+      await backfillDispatched();
+      break;
+    // after the offers sync (at 45), as a day's curtailment needs its offers as well as its dispatch
+    case "55 * * * *":
+      await syncCurtailment();
       break;
   }
 }

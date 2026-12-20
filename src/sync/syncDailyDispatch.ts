@@ -4,7 +4,8 @@ import {
   selectFilesToDownload,
 } from "../services/dailyDispatchFiles/selectFilesToDownload";
 import { queueForReaggregation } from "./syncDispatchAggregates";
-import { listEmiDatasetBlobs } from "../clients/emiDatasets";
+import { queueCurtailmentRecalculation } from "./syncCurtailment";
+import { EMI_DATASETS_FILES_URL, listEmiDatasetBlobs } from "../clients/emiDatasets";
 import {
   EmiDailyFileIntervals,
   getEmiDailyFileWriteTimes,
@@ -13,6 +14,7 @@ import {
   saveEmiDailyFile,
 } from "../stores/dispatchDays";
 import { toIsoDate } from "../services/nzDateTime";
+import { HistoricalDispatchRecord } from "../models/historicalDispatchRecord";
 
 // files are downloaded in parallel batches. each file in progress uses up to ~20MB of memory - 3 at a time
 // stays comfortably within the 128MB limit, 4 caused heavy garbage collection with the largest files
@@ -26,6 +28,12 @@ const TIME_BUDGET_MS = 10 * 60 * 1000;
 const MAX_FILES_PER_RUN = 500;
 
 const FOLDER = "Datasets/Wholesale/DispatchAndPricing/NodalPricesAndVolumes/";
+
+// where EMI's daily file for a day (e.g. 2026-10-08) is, e.g. .../2026/20261008_DispatchNodalPricesAndVolumes.csv
+export function emiDailyFileUrl(date: string): string {
+  const digits = date.replace(/-/g, "");
+  return `${EMI_DATASETS_FILES_URL}${FOLDER}${digits.slice(0, 4)}/${digits}_DispatchNodalPricesAndVolumes.csv`;
+}
 
 // EMI usually republishes a day's file a few days after first publishing it, so each hourly run only checks the last
 // couple of weeks' files (EMI keeps a folder for each year, e.g. .../2026/). it occasionally republishes older ones
@@ -79,6 +87,7 @@ export async function syncDailyDispatch() {
     );
 
     await queueForReaggregation(batch.map((file) => file.date));
+    await queueCurtailmentRecalculation(batch.map((file) => file.date));
 
     // republished files are older than the checkpoint, so only move it forward
     const lastDate = batch[batch.length - 1].date;
@@ -93,7 +102,23 @@ export async function syncDailyDispatch() {
   console.log("Finished syncing daily dispatch");
 }
 
-async function downloadFileAndParse(url: string): Promise<EmiDailyFileIntervals> {
+// a unit's generation is its initial MW (what it was generating at the start of the interval), rather than what it was
+// dispatched to generate by the end of it. that's kept too when it differs, for the curtailment (see curtailment.ts)
+function toUnitRecord(item: Record<string, string>): HistoricalDispatchRecord {
+  const record: HistoricalDispatchRecord = {
+    p: `${item.PointOfConnectionCode} ${item.UnitCode}`,
+    l: +item.LoadMegawatts,
+    g: +item.InitialMegawatts,
+    c: +item.DollarsPerMegawattHour,
+    m: +item.InitialMegawatts === +item.GenerationMegawatts,
+  };
+  if (!record.m) {
+    record.d = +item.GenerationMegawatts;
+  }
+  return record;
+}
+
+export async function downloadFileAndParse(url: string): Promise<EmiDailyFileIntervals> {
   const response = await fetch(url);
   if (!response.ok || !response.body) {
     throw new Error(`Failed to download ${url}: ${response.status}`);
@@ -113,15 +138,7 @@ async function downloadFileAndParse(url: string): Promise<EmiDailyFileIntervals>
             g: +item.GenerationMegawatts,
             c: +item.DollarsPerMegawattHour,
           }
-        : // a unit's generation is its initial MW (what it was generating at the start of the interval), rather
-          // than what it was dispatched to generate by the end of it
-          {
-            p: `${item.PointOfConnectionCode} ${item.UnitCode}`,
-            l: +item.LoadMegawatts,
-            g: +item.InitialMegawatts,
-            c: +item.DollarsPerMegawattHour,
-            m: +item.InitialMegawatts === +item.GenerationMegawatts,
-          },
+        : toUnitRecord(item),
     );
   });
 

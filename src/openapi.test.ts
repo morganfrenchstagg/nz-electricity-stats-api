@@ -10,6 +10,8 @@ import { LATEST_AGGREGATED_DATE_KEY } from "./sync/syncDispatchAggregates";
 import { getAggregateKey } from "./services/dispatchAggregation/dispatchAggregation";
 import { HVDC_AGGREGATE_PREFIX } from "./services/hvdc/hvdc";
 import { saveEmiDailyFile, saveLiveInterval, saveMeteredDay } from "./stores/dispatchDays";
+import { saveCurtailmentDays } from "./stores/curtailment";
+import { calculateCurtailment } from "./services/curtailment/curtailment";
 
 // the routes that aren't part of the REST API: health checks, the MCP server (its tools are described by MCP itself),
 // and the docs
@@ -209,6 +211,42 @@ describe("documented responses", () => {
     await env.offers.put("fogp-20261012", JSON.stringify({ "1": { "WWD1102 WWD1": 63.5 } }));
 
     await expectDocumentedResponse("/v1/offers/2026-10-12", "/v1/offers/{date}");
+  });
+
+  describe("curtailment", () => {
+    beforeEach(async () => {
+      await saveCurtailmentDays([
+        calculateCurtailment(
+          "2026-12-18",
+          {
+            "2026-12-18T00:00:00": [{ p: "GOR0331 KWD0", l: 0, g: 5, c: 1, m: true }],
+          },
+          { "1": { "GOR0331 KWD0": [{ tranche: 1, megawatts: 43, price: 2.87 }] } },
+          { "1": { "GOR0331 KWD0": 20 } },
+        ),
+      ]);
+    });
+
+    it("/v1/curtailment/{date}", async () => {
+      await expectDocumentedResponse("/v1/curtailment/2026-12-18", "/v1/curtailment/{date}");
+    });
+
+    it("/v1/curtailment/{date} with no data", async () => {
+      await expectDocumentedResponse("/v1/curtailment/2026-12-17", "/v1/curtailment/{date}", 404);
+    });
+
+    it("/v1/curtailment", async () => {
+      await expectDocumentedResponse("/v1/curtailment", "/v1/curtailment");
+      await expectDocumentedResponse("/v1/curtailment?resolution=monthly", "/v1/curtailment");
+    });
+
+    it("/v1/curtailment with an invalid range", async () => {
+      await expectDocumentedResponse(
+        "/v1/curtailment?from=2026-12-18&to=2026-12-01",
+        "/v1/curtailment",
+        400,
+      );
+    });
   });
 
   it("/v1/outages", async () => {

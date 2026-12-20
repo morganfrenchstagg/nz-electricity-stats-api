@@ -44,3 +44,25 @@ The latest day up to which every EMI daily file is final, so nothing reads a fil
 
 **Aggregated through**:
 The latest day up to which the dispatch aggregates include every day.
+
+**Dispatched through**:
+The latest day up to which every EMI daily file has what each unit was dispatched to, as well as its initial MW.
+
+### Curtailment
+
+**Curtailment**:
+How much more an intermittent unit (wind, some solar) could have generated in an interval than it was dispatched to.
+_Avoid_: spill (that's water a hydro station lets past its turbines), constrained off
+
+**Generation potential**:
+What an intermittent unit could have generated: its own forecast of generation potential (FOGP) for the trading period,
+up to what it offered. It's what the market system takes it to be while the unit is curtailed.
+_Avoid_: available capacity
+
+**Curtailment cause**:
+Why a unit was curtailed: _price_ (held at the offers it priced under the nodal price), _release_ (being stepped back
+up 15MW an interval once the price is over its offers again) or _other_ (dispatched under what it was generating for
+some other reason, e.g. a constraint).
+
+**Curtailed through**:
+The latest day up to which every day that has its dispatch and offers has had its curtailment calculated.

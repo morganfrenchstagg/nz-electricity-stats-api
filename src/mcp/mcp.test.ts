@@ -6,7 +6,7 @@ import { outage } from "../testing/fixtures";
 import { saveLiveDay } from "../testing/dispatchDays";
 import { saveEmiDailyFile } from "../stores/dispatchDays";
 import { DispatchAggregate } from "../models/dispatchAggregate";
-import { ApiClient } from "./api";
+import { ApiClient, ToolInputError } from "./api";
 import { parseNzTime } from "./dates";
 import { getEnergy } from "./tools/energy";
 import { getPrices } from "./tools/prices";
@@ -14,6 +14,8 @@ import { getDayProfile } from "./tools/dayProfile";
 import { getCurrentState } from "./tools/live";
 import { getOutages } from "./tools/outages";
 import { getOffers } from "./tools/offers";
+import { getCurtailment } from "./tools/curtailment";
+import { saveCurtailmentDays } from "../stores/curtailment";
 import { getGeneratingCapacity, searchGenerators } from "./tools/generators";
 
 // the tools request the worker's own routes, as they do in production
@@ -783,6 +785,100 @@ describe("get_offers", () => {
   });
 });
 
+describe("get_curtailment", () => {
+  // each unit's curtailment (MWh) on a day, all because of its price but Kaiwera Downs stage 2's 1MWh being released
+  const day = (date: string, energy: Record<string, number>) => {
+    const series = Object.keys(energy).sort();
+    return {
+      date,
+      series,
+      data: [[`${date}T00:00:00`, ...series.map(() => 0)]] as [string, ...number[]][],
+      energy: Object.fromEntries(
+        series.map((unit) => [
+          unit,
+          unit === "KIW2201 KWE0"
+            ? { price: energy[unit] - 1, release: 1, other: 0 }
+            : { price: energy[unit], release: 0, other: 0 },
+        ]),
+      ),
+    };
+  };
+
+  beforeEach(async () => {
+    await saveCurtailmentDays([
+      day("2026-11-20", { "GOR0331 KWD0": 30, "NMA0331 WHL0": 5 }),
+      day("2026-12-17", { "GOR0331 KWD0": 10, "KIW2201 KWE0": 100 }),
+      day("2026-12-18", { "GOR0331 KWD0": 20, "KIW2201 KWE0": 200, "NMA0331 WHL0": 3 }),
+    ]);
+  });
+
+  it("totals the last 30 days calculated by station and cause, and by day", async () => {
+    const result = await getCurtailment(api, {});
+
+    expect(result).toMatchObject({
+      from: "2026-11-19",
+      to: "2026-12-18",
+      unit: "MWh",
+      groupBy: "station",
+      curtailedMWh: 368,
+      groups: {
+        columns: ["group", "curtailed_MWh", "price_MWh", "release_MWh", "other_MWh"],
+        rows: [
+          ["Kaiwera Downs", 360, 358, 2, 0],
+          ["White Hill", 8, 8, 0, 0],
+        ],
+      },
+      periods: {
+        resolution: "daily",
+        columns: ["day", "curtailed_MWh"],
+        rows: [
+          ["2026-11-20", 35],
+          ["2026-12-17", 110],
+          ["2026-12-18", 223],
+        ],
+      },
+    });
+  });
+
+  it("filters and groups the units", async () => {
+    const result = await getCurtailment(api, {
+      from: "2026-12",
+      operator: ["Mercury"],
+      group_by: "unit",
+    });
+
+    expect(result.from).toBe("2026-12-01");
+    expect(result.curtailedMWh).toBe(330);
+    expect(result.groups.rows.map((row) => row[1])).toEqual([300, 30]);
+    expect(result.periods.rows).toEqual([
+      ["2026-12-17", 110],
+      ["2026-12-18", 220],
+    ]);
+  });
+
+  it("reads a range over a year by month", async () => {
+    const result = await getCurtailment(api, { from: "2025", to: "2026" });
+
+    expect(result.periods.resolution).toBe("monthly");
+    expect(result.periods.rows).toEqual([
+      ["2026-11", 35],
+      ["2026-12", 333],
+    ]);
+  });
+
+  it("tells the agent when the range starts after the latest day calculated", async () => {
+    await expect(getCurtailment(api, { from: "2026-12-19" })).rejects.toThrow(
+      new ToolInputError("There's no curtailment after 2026-12-18, the latest day calculated"),
+    );
+  });
+
+  it("says when curtailment begins, for a range before then", async () => {
+    await expect(getCurtailment(api, { from: "2022", to: "2022" })).rejects.toThrow(
+      "There's no curtailment before 2023-08-01",
+    );
+  });
+});
+
 describe("search_generators", () => {
   it("finds stations without their macrons, leaving out retired units unless asked", () => {
     const manapouri = searchGenerators({ query: "manapouri" });
@@ -877,6 +973,7 @@ describe("/mcp", () => {
       "get_generating_capacity",
       "get_outages",
       "get_offers",
+      "get_curtailment",
     ]);
   });
 

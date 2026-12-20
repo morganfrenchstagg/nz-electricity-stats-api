@@ -42,6 +42,9 @@ const LIVE_TAIL_KEY = "live-dispatch-tail";
 // the synced-through day in KV, as YYYYMMDD with CheckpointMetadata
 const SYNCED_THROUGH_KEY = "latestDailySyncDate";
 
+// the dispatched-through day in KV, as YYYY-MM-DD (see getDispatchedThrough)
+const DISPATCHED_THROUGH_KEY = "latestBackfilledDispatched";
+
 // EMI's records for each interval of a day, by the interval's NZ time (e.g. 2026-10-14T21:55:00). a unit's g is its
 // InitialMegawatts
 export type EmiDailyFileIntervals = Record<string, HistoricalDispatchRecord[]>;
@@ -276,4 +279,14 @@ export async function pruneLiveDays(aggregatedThrough: string) {
       await env.dispatch.delete(key);
     }
   }
+}
+
+// the latest day up to which every EMI daily file has what each unit was dispatched to (see backfillDispatched), or null
+// before the backfill has checked any
+export function getDispatchedThrough(): Promise<string | null> {
+  return env.dispatch_kv.get(DISPATCHED_THROUGH_KEY);
+}
+
+export async function markDispatchedThrough(date: string) {
+  await env.dispatch_kv.put(DISPATCHED_THROUGH_KEY, date);
 }
