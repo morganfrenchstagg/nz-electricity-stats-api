@@ -1,5 +1,5 @@
 import { HistoricalDispatchRecord } from "../../models/historicalDispatchRecord";
-import { intervalEndOf, tradingPeriodOf } from "./tradingPeriod";
+import { tradingPeriodOf } from "./tradingPeriod";
 
 type Tranche = { tranche: number; megawatts: number; price: number };
 
@@ -21,7 +21,7 @@ export type CurtailmentCause = "price" | "release" | "other";
 export type CurtailmentDay = {
   date: string; // YYYY-MM-DD
   series: string[]; // the units with a forecast of generation potential that day
-  // [the interval's NZ time, then each unit's curtailment (MW)]. stored at each interval's start, and served at its end
+  // [the interval's NZ time, then each unit's curtailment (MW)]. stored at each interval's start, and served at the next's
   // (see atDispatchedTimes)
   data: [string, ...number[]][];
   energy: Record<string, Record<CurtailmentCause, number>>; // each unit's curtailment over the day (MWh), by cause
@@ -97,31 +97,28 @@ export function calculateCurtailment(
 }
 
 /**
- * A day's curtailment at the times its units were dispatched to be at: each interval's at its end, the next interval's
- * start, beside what dispatch days have for each unit then (its MW at the start of that interval). Midnight's is the last
- * interval of the day before, when there's curtailment for it, with its units in the day's series. The energy is still
- * the day's intervals'.
+ * A day's curtailment at the times its units were dispatched to be at: each interval's at the start of the next one,
+ * beside what dispatch days have for each unit then (its MW at the start of that interval). The next one is the next
+ * the day has, as EMI daily files leave out a few intervals a day, and a unit stays at what it was dispatched to until
+ * it's dispatched again. Midnight's is the last interval of the day before, when there's curtailment for it, with its
+ * units in the day's series. The energy is still the day's intervals'.
  */
 export function atDispatchedTimes(
   day: CurtailmentDay,
   dayBefore: CurtailmentDay | null,
 ): CurtailmentDay {
   const lastBefore = dayBefore?.data.at(-1);
-  const midnight: CurtailmentDay["data"] = lastBefore
-    ? [
-        [
-          lastBefore[0],
-          ...day.series.map((unit) => {
-            const index = dayBefore!.series.indexOf(unit);
-            return index === -1 ? 0 : lastBefore[index + 1]!;
-          }),
-        ] as [string, ...number[]],
-      ]
-    : [];
+  let rows: CurtailmentDay["data"] = day.data;
+  if (dayBefore && lastBefore) {
+    const [interval, ...values] = lastBefore;
+    const midnight = day.series.map((unit) => values[dayBefore.series.indexOf(unit)] ?? 0);
+    rows = [[interval, ...midnight], ...day.data];
+  }
 
-  const data = [...midnight, ...day.data]
-    .map(([interval, ...values]) => [intervalEndOf(interval), ...values] as [string, ...number[]])
-    .filter(([time]) => time.startsWith(day.date));
+  // the day's last interval is the next day's midnight
+  const data = rows
+    .slice(0, -1)
+    .map(([, ...values], i) => [rows[i + 1]![0], ...values] as [string, ...number[]]);
   return { ...day, data };
 }
 

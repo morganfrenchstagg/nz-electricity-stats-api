@@ -108,10 +108,11 @@ const dayRoute = createRoute({
           }),
           data: z.array(timeseriesRow(nzTime)).openapi({
             description:
-              "A row for each interval, at the NZ time it ends, as that's when its units were dispatched to be at " +
-              "what they were, then each unit's curtailment (MW). It's beside each unit's MW at the same time in " +
-              "`/v1/dispatch`, which is its MW at the start of the next interval. Midnight's is the last interval " +
-              "of the day before. On the day daylight saving ends, the repeated hour is its second time through",
+              "A row for each interval, at the NZ time of the next one, as that's when its units were dispatched " +
+              "to be at what they were, then each unit's curtailment (MW). It's beside each unit's MW at the same " +
+              "time in `/v1/dispatch`, its MW at the start of that interval. The next interval is the next one the " +
+              "day has, as EMI leaves out a few a day. Midnight's is the last interval of the day before. On the " +
+              "day daylight saving ends, the repeated hour is its second time through",
             example: [["2026-12-18T00:00:00", 5.7, 22.8]],
           }),
           energy: EnergyByCauseSchema,

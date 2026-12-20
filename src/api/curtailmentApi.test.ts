@@ -45,7 +45,17 @@ describe("curtailment api", () => {
   });
 
   describe("GET /v1/curtailment/:date", () => {
-    it("returns a day's curtailment at the end of each interval, cached for a day", async () => {
+    it("returns a day's curtailment at the start of each next interval, cached for a day", async () => {
+      await saveCurtailmentDays([
+        {
+          ...day("2026-12-17", { [KWD]: 1, [KWE]: 2 }),
+          data: [
+            ["2026-12-17T00:00:00", 12, 24],
+            ["2026-12-17T00:05:00", 0, 6],
+          ],
+        },
+      ]);
+
       const { response, body } = await getJson("/v1/curtailment/20261217");
 
       expect(body).toEqual({
@@ -62,10 +72,7 @@ describe("curtailment api", () => {
 
       const { body } = await getJson("/v1/curtailment/2026-12-18");
 
-      expect(body.data).toEqual([
-        ["2026-12-18T00:00:00", 7, 0],
-        ["2026-12-18T00:05:00", 36, 48],
-      ]);
+      expect(body.data).toEqual([["2026-12-18T00:00:00", 7, 0]]);
     });
 
     it("returns the latest day with curtailment, cached for an hour", async () => {

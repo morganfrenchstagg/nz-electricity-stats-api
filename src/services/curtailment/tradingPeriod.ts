@@ -1,4 +1,3 @@
-const INTERVAL_MS = 5 * 60 * 1000;
 const HALF_HOUR_MS = 30 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -47,16 +46,4 @@ export function tradingPeriodOf(interval: string): number {
     throw new Error(`${interval} isn't a time in NZ`);
   }
   return Math.floor((time - midnight) / HALF_HOUR_MS) + 1;
-}
-
-/**
- * When an interval of a dispatch day ends, as the NZ time of the next one (e.g. 2026-12-19T00:00:00 for
- * 2026-12-18T23:55:00). When daylight saving starts, 01:55 ends at 03:00.
- */
-export function intervalEndOf(interval: string): string {
-  const time = fromNzLocalTime(interval);
-  if (time === null) {
-    throw new Error(`${interval} isn't a time in NZ`);
-  }
-  return toNzLocalTime(time + INTERVAL_MS);
 }
