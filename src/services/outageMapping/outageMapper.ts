@@ -35,7 +35,7 @@ export function mapOutagesByUnit(
 
     // matches based on the start of the unit code to the start of the outage block
     const matchingUnit2 = findUnit(allUnits, (unit) =>
-      unit.unitCode.startsWith(outage.outageBlock.split("_")[0]),
+      unit.unitCode.startsWith(outage.outageBlock.split("_")[0]!),
     );
     if (matchingUnit2) {
       unitOutages[matchingUnit2.node] = [...(unitOutages[matchingUnit2.node] || []), outage];
@@ -45,8 +45,8 @@ export function mapOutagesByUnit(
     // matches based on the generator site/alias matching the start of the outage block
     const matchingGenerator = generatorDefinitions.find(
       (generator) =>
-        generator.site?.toLowerCase() === outage.outageBlock.split("_")[0].toLowerCase() ||
-        generator.alias?.toLowerCase() === outage.outageBlock.split("_")[0].toLowerCase(),
+        generator.site.toLowerCase() === outage.outageBlock.split("_")[0]!.toLowerCase() ||
+        generator.alias?.toLowerCase() === outage.outageBlock.split("_")[0]!.toLowerCase(),
     );
     if (matchingGenerator) {
       const generatorUnit = findUnit(matchingGenerator.units, () => true)!;
@@ -57,8 +57,8 @@ export function mapOutagesByUnit(
     // matches based on the start of the outage block naming the RTD node's whole substation ('ARG') or bus ('KAW2201').
     // a partial prefix isn't enough: Whareroa's 'ST' (steam turbine) block would otherwise land on Cobb's 'STK0661 COB0'
     const matchingUnit3 = findUnit(allUnits, (unit) => {
-      const bus = unit.node.toLowerCase().split(" ")[0];
-      const blockStart = outage.outageBlock.split("_")[0].toLowerCase();
+      const bus = unit.node.toLowerCase().split(" ")[0]!;
+      const blockStart = outage.outageBlock.split("_")[0]!.toLowerCase();
       return blockStart === bus || blockStart === bus.replace(/\d+$/, "");
     });
     if (matchingUnit3) {

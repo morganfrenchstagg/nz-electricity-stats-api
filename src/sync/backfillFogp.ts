@@ -60,12 +60,12 @@ export async function backfillFogp() {
       }),
     );
 
-    await env.dispatch_kv.put(FOGP_BACKFILLED_THROUGH_KEY, batch[batch.length - 1].date);
+    await env.dispatch_kv.put(FOGP_BACKFILLED_THROUGH_KEY, batch[batch.length - 1]!.date);
     console.log("Backfilled FOGP for " + batch.map((file) => file.date).join(", "));
   }
 
   // every day with an offers file now has a fogp file (or EMI no longer has its offers), so the next run starts after them
-  await env.dispatch_kv.put(FOGP_BACKFILLED_THROUGH_KEY, offerDates[offerDates.length - 1]);
+  await env.dispatch_kv.put(FOGP_BACKFILLED_THROUGH_KEY, offerDates[offerDates.length - 1]!);
   console.log("Finished backfilling FOGP");
 }
 

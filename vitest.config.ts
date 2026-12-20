@@ -11,6 +11,8 @@ export default defineConfig({
     },
   },
   test: {
+    // the end-to-end tests in e2e run against the bundled worker instead (npm run test:e2e)
+    include: ["src/**/*.test.ts"],
     setupFiles: ["./src/testing/setup.ts"],
     unstubGlobals: true,
     // the sync jobs log every step, so only show logs for failing tests

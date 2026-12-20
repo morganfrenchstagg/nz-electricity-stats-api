@@ -63,7 +63,7 @@ export async function mapWithConcurrency<T, R>(
   const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
     while (next < items.length) {
       const index = next++;
-      results[index] = await map(items[index]);
+      results[index] = await map(items[index]!);
     }
   });
   await Promise.all(workers);

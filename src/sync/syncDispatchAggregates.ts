@@ -116,7 +116,7 @@ async function aggregateEmiDailyFiles(): Promise<string | null> {
     await store.flush();
 
     // days being recalculated are older than the checkpoint, so only move it forward
-    const lastDate = monthDates[monthDates.length - 1];
+    const lastDate = monthDates[monthDates.length - 1]!;
     if (!latestAggregatedDate || lastDate > latestAggregatedDate) {
       latestAggregatedDate = lastDate;
       const metadata: LatestAggregatedDateMetadata = { updatedAt: Date.now() };

@@ -71,7 +71,7 @@ export async function syncCurtailment() {
     dispatchedThrough,
     toIsoDate(offersThrough),
     toIsoDate(fogpThrough),
-  ].sort()[0];
+  ].sort()[0]!;
   const recalculations = queued.filter((date) => checkpoint && date <= checkpoint);
   const newDates = daysBetween(
     checkpoint ? addDays(checkpoint, 1) : CURTAILMENT_START,

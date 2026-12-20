@@ -15,9 +15,9 @@ function day(date: string, energy: Record<string, number>): CurtailmentDay {
   return {
     date,
     series,
-    data: [[`${date}T00:00:00`, ...series.map((unit) => energy[unit] * 12)]],
+    data: [[`${date}T00:00:00`, ...series.map((unit) => energy[unit]! * 12)]],
     energy: Object.fromEntries(
-      series.map((unit) => [unit, { price: energy[unit], release: 0, other: 0 }]),
+      series.map((unit) => [unit, { price: energy[unit]!, release: 0, other: 0 }]),
     ),
   };
 }

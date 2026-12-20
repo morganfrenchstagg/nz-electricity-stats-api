@@ -251,8 +251,8 @@ app.openapi(rangeRoute, async (c) => {
         return;
       }
       for (const cause of Object.keys(causes) as CurtailmentCause[]) {
-        row[index] += causes[cause];
-        energy[unit][cause] += causes[cause];
+        row[index]! += causes[cause];
+        energy[unit]![cause] += causes[cause];
       }
     });
     rows.set(period, row);

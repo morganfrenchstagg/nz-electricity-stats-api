@@ -1,7 +1,7 @@
 import { HistoricalDispatchRecord } from "../../models/historicalDispatchRecord";
 import { tradingPeriodOf } from "./tradingPeriod";
 
-export type Tranche = { tranche: number; megawatts: number; price: number };
+type Tranche = { tranche: number; megawatts: number; price: number };
 
 // a day's offers as the offers sync stores them: by trading period then unit, the tranches offering more than 0MW
 export type DayOffers = Record<string, Record<string, Tranche[]>>;
@@ -66,19 +66,19 @@ export function calculateCurtailment(
   for (const interval of Object.keys(intervals).sort()) {
     const tradingPeriod = String(tradingPeriodOf(interval));
     // an interval RTD was run again for has each run's records, the last one last
-    const records = new Map(intervals[interval].map((record) => [record.p, record]));
+    const records = new Map(intervals[interval]!.map((record) => [record.p, record]));
     const row: [string, ...number[]] = [interval];
 
     for (const unit of series) {
       const curtailment = curtailmentOf(
         records.get(unit),
-        records.get(unit.split(" ")[0])?.c,
+        records.get(unit.split(" ")[0]!)?.c,
         offers[tradingPeriod]?.[unit] ?? [],
         fogp[tradingPeriod]?.[unit],
       );
       row.push(round(curtailment?.megawatts ?? 0));
       if (curtailment) {
-        energy[unit][curtailment.cause] += curtailment.megawatts * INTERVAL_HOURS;
+        energy[unit]![curtailment.cause] += curtailment.megawatts * INTERVAL_HOURS;
       }
     }
 

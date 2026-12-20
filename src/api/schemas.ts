@@ -44,7 +44,7 @@ export const HvdcTimeseriesSchema = z
 // the generators and substations come from JSON files, whose strings TypeScript can't narrow to these enums, so they're
 // strings with their values listed in the document rather than z.enum. the tests check the files against it
 
-export const UnitSchema = z
+const UnitSchema = z
   .object({
     name: z.string().openapi({ example: "Ātiamuri" }),
     unitCode: z.string().openapi({ example: "ATI0" }),

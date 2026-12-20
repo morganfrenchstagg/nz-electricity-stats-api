@@ -77,7 +77,7 @@ export async function syncGenerationRecords() {
 
 // compares the latest interval of real time dispatch against each unit's record, and posts any new records to Slack
 export async function checkForNewGenerationRecords(dispatch: RealTimeDispatch[]) {
-  const time = dispatch[0].FiveMinuteIntervalDatetime;
+  const time = dispatch[0]!.FiveMinuteIntervalDatetime;
   const [historical, live] = await Promise.all([getHistoricalRecords(), getLiveRecords()]);
 
   if (!historical || !areRecordsUpToDate(historical.syncedTo, time)) {

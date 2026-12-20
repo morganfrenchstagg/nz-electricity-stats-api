@@ -153,8 +153,8 @@ export async function getEnergy(api: ApiClient, args: EnergyArgs) {
   if (showRenewableShare) {
     table.columns.push("renewable_share_%");
     table.rows.forEach((row, index) => {
-      const total = [...rows[index].values.values()].reduce((sum, value) => sum + value, 0);
-      row.push(total === 0 ? null : round((rows[index].renewable! / total) * 100, 1));
+      const total = [...rows[index]!.values.values()].reduce((sum, value) => sum + value, 0);
+      row.push(total === 0 ? null : round((rows[index]!.renewable! / total) * 100, 1));
     });
   }
 
@@ -197,7 +197,7 @@ function groupRow(
       values: new Map(
         series.map((direction, index) => [
           direction === "northFlow" ? "north" : "south",
-          values[index] / 1000,
+          values[index]! / 1000,
         ]),
       ),
       renewable: 0,
@@ -216,7 +216,7 @@ function getDefaultFrom(resolution: Resolution, to: string): string {
     case "annual":
       return `${FIRST_DATE.slice(0, 4)}-01-01`;
     case "monthly": {
-      const [year, month] = to.split("-").map(Number);
+      const [year, month] = to.split("-").map(Number) as [number, number];
       return new Date(Date.UTC(year, month - 12, 1)).toISOString().slice(0, 10);
     }
     case "weekly":
@@ -258,7 +258,8 @@ function toLabel(resolution: Resolution, start: string): string {
       return start.slice(0, 4);
     case "monthly":
       return start.slice(0, 7);
-    default:
+    case "weekly":
+    case "daily":
       return start;
   }
 }

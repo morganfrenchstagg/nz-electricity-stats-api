@@ -117,7 +117,7 @@ export function searchGenerators(args: SearchArgs) {
             site: generator.site,
             operator: generator.operator,
             ...("scheme" in generator ? { scheme: generator.scheme } : {}),
-            island: units[0].island,
+            island: units[0]!.island,
             gridZone: generator.gridZone,
             location: generator.location,
             units: units.map((unit) => ({

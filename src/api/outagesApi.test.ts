@@ -94,7 +94,7 @@ describe("outages api", () => {
           },
         ],
       });
-      const params = new URL(requests[0].url).searchParams;
+      const params = new URL(requests[0]!.url).searchParams;
       expect(params.get("outageAtFrom")).toBe("2026-06-09T12:00:00.000Z");
       expect(params.get("outageAtTo")).toBe("2026-06-10T12:00:00.000Z");
       expect(params.getAll("planningStatus")).toEqual(["CONFIRMED", "COMPLETED"]);
@@ -106,7 +106,7 @@ describe("outages api", () => {
 
       await requestWorker("/v1/outages/2026-01-15");
 
-      const params = new URL(requests[0].url).searchParams;
+      const params = new URL(requests[0]!.url).searchParams;
       expect(params.get("outageAtFrom")).toBe("2026-01-14T11:00:00.000Z");
       expect(params.get("outageAtTo")).toBe("2026-01-15T11:00:00.000Z");
     });

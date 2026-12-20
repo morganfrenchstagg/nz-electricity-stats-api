@@ -88,6 +88,9 @@ describe("routes", () => {
       "Outages from Transpower's Planned Outage Coordination Process (POCP)",
     );
     expect(creditFor("/v1/dispatch/:date")).toBe("HVDC flows and transfer limits from em6");
+    expect(creditFor("/v1/dispatch/aggregates/quarterly")).toBe(
+      "© Ministry of Business, Innovation and Employment, licensed under CC BY 3.0 NZ",
+    );
     expect(response.headers.get("Cache-Control")).toBe("max-age=86400");
   });
 

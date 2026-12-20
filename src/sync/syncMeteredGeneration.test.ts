@@ -108,7 +108,7 @@ function mockEmi(files: MonthlyFile[]) {
 const downloadedFiles = (requests: Request[]) =>
   requests
     .filter((request) => request.url.startsWith(EMI_DATASETS_FILES_URL))
-    .map((request) => request.url.split("/").slice(-1)[0]);
+    .map((request) => request.url.split("/").slice(-1)[0]!);
 
 const dataPoint = (from: string, to: string, mwh: number) => ({
   from,
@@ -281,7 +281,7 @@ describe("syncMeteredGeneration", () => {
 
     // only a note changing isn't enough
     let requests = mockEmi([{ month: "199708" }, { month: "199709" }]);
-    await syncMeteredGeneration([{ ...codes[0], note: "a note" }]);
+    await syncMeteredGeneration([{ ...codes[0]!, note: "a note" }]);
     expect(downloadedDates(requests)).toEqual([]);
 
     requests = mockEmi([{ month: "199708" }, { month: "199709" }]);
@@ -535,7 +535,7 @@ describe("syncMeteredGeneration", () => {
 
       await syncMeteredGeneration(codes);
 
-      expect(downloadedFiles(requests).sort()).toEqual([
+      expect(downloadedFiles(requests).toSorted((a, b) => a.localeCompare(b))).toEqual([
         "200009_Generation_MD.csv",
         "200009_Grid_export.csv",
         "200010_Generation_MD.csv",

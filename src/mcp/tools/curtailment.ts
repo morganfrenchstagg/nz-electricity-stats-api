@@ -106,7 +106,7 @@ export async function getCurtailment(api: ApiClient, args: CurtailmentArgs) {
   for (const { node, unit } of matching) {
     const name = generationGroupOf(unit, groupBy);
     const group = groups.get(name) ?? { price: 0, release: 0, other: 0 };
-    const causes = response.energy[node];
+    const causes = response.energy[node]!;
     group.price += causes.price;
     group.release += causes.release;
     group.other += causes.other;
@@ -144,7 +144,7 @@ export async function getCurtailment(api: ApiClient, args: CurtailmentArgs) {
       rows: response.data.map(([period, ...values]) => [
         daily ? period : period.slice(0, 7),
         round(
-          matching.reduce((sum, { index }) => sum + values[index], 0),
+          matching.reduce((sum, { index }) => sum + values[index]!, 0),
           1,
         ),
       ]),

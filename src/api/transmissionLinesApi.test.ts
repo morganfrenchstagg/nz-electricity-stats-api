@@ -37,7 +37,7 @@ describe("transmission lines api", () => {
 
     await requestWorker("/v1/transmission-lines");
 
-    const params = new URL(requests[0].url).searchParams;
+    const params = new URL(requests[0]!.url).searchParams;
     expect(params.get("maxAllowableOffset")).toBe("0.00005");
     expect(params.get("geometryPrecision")).toBe("5");
     expect(params.get("outFields")).toBe("MXLOCATION,designvolt,status,description,type");

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { syncDispatch } from "./syncDispatch";
 import { checkForMissingUnits } from "../services/missingUnits/missingUnitChecker";
+import { findNewlyMissingUnits } from "../services/missingUnits/missingUnitAlerts";
 import { mockFetch } from "../testing/fetchMock";
 import { EMI_RTD_URL, outage, POCP_OUTAGES_URL, rtd } from "../testing/fixtures";
 import { RealTimeDispatch } from "../models/realTimeDispatch";
@@ -13,7 +14,8 @@ import { saveLiveDay } from "../testing/dispatchDays";
 const latestDispatch = [rtd("ATI2201 ATI0", 50, 0, 120.5), rtd("ALB0331", 0, 20, 130)];
 
 function mockApis({
-  dispatch = latestDispatch,
+  // unknown, so a test can send something that isn't dispatch
+  dispatch = latestDispatch as unknown,
   dispatchStatus = 200,
   outages = [outage("ATI_0")] as PocpOutage[],
   outagesStatus = 200,
@@ -46,7 +48,7 @@ describe("syncDispatch", () => {
 
     await syncDispatch();
 
-    expect(requests[0].headers.get("Ocp-Apim-Subscription-Key")).toBe(env.EMI_API_KEY);
+    expect(requests[0]!.headers.get("Ocp-Apim-Subscription-Key")).toBe(env.EMI_API_KEY);
     // records when it last got new data, for the stale data check
     expect(await env.dispatch_kv.getWithMetadata("latestDispatchTime")).toEqual({
       value: JSON.stringify("2026-10-14T22:00:00"),
@@ -123,12 +125,21 @@ describe("syncDispatch", () => {
     );
   });
 
-  it("still refreshes outages when the EMI API fails", async () => {
-    mockApis({ dispatchStatus: 500, outages: [outage("ATI_0")] });
+  it.each([
+    { problem: "fails", dispatchStatus: 500, dispatch: latestDispatch },
+    { problem: "returns no nodes", dispatchStatus: 200, dispatch: [] },
+    {
+      problem: "returns a node without a price",
+      dispatchStatus: 200,
+      dispatch: [{ ...rtd("ATI2201 ATI0", 50, 0, 120.5), DollarsPerMegawattHour: null }],
+    },
+  ])("still refreshes outages when the EMI API $problem", async ({ dispatchStatus, dispatch }) => {
+    mockApis({ dispatchStatus, dispatch, outages: [outage("ATI_0")] });
 
     await syncDispatch();
 
     expect(await env.dispatch_kv.get("latestDispatchTime")).toBeNull();
+    expect(await env.dispatch_kv.get("latestDispatch")).toBeNull();
     expect(await readLiveDay("2026-10-14")).toBeNull();
     expect(JSON.parse((await env.dispatch_kv.get("latestOutages"))!)).toHaveProperty(
       "ATI2201 ATI0",
@@ -137,16 +148,19 @@ describe("syncDispatch", () => {
 
   describe("missing units", () => {
     const unknownUnit = rtd("XYZ2201 XYZ0", 10, 0, 100);
+    const alertsKey = "missingUnitAlerts";
 
     function slackRequests(requests: Request[]) {
       return requests.filter((request) => request.url === env.SLACK_WEBHOOK_URL);
     }
 
-    async function storeMissingUnitsFor(dispatch: RealTimeDispatch[]) {
-      const missingUnits = await checkForMissingUnits(
+    // records what's missing from the dispatch as already alerted
+    async function storeAlertsFor(dispatch: RealTimeDispatch[]) {
+      const missing = await checkForMissingUnits(
         dispatch.map((item) => item.PointOfConnectionCode),
       );
-      await env.dispatch_kv.put("missingUnit", JSON.stringify(missingUnits));
+      const { alerts } = findNewlyMissingUnits(missing, {}, Date.now());
+      await env.dispatch_kv.put(alertsKey, JSON.stringify(alerts));
     }
 
     it("records missing units without notifying on the first sync", async () => {
@@ -155,25 +169,27 @@ describe("syncDispatch", () => {
       await syncDispatch();
 
       expect(slackRequests(requests)).toEqual([]);
-      const missingUnits = JSON.parse((await env.dispatch_kv.get("missingUnit"))!);
-      expect(missingUnits.generation.notInGeneratorList).toEqual(["XYZ2201 XYZ0"]);
+      expect(JSON.parse((await env.dispatch_kv.get(alertsKey))!)).toHaveProperty(
+        "notInGeneratorList:XYZ2201 XYZ0",
+        Date.now(),
+      );
     });
 
-    it("notifies Slack when the missing units change", async () => {
-      await storeMissingUnitsFor(latestDispatch);
+    it("notifies Slack about only the newly missing units", async () => {
+      await storeAlertsFor(latestDispatch);
       const requests = mockApis({ dispatch: [...latestDispatch, unknownUnit] });
 
       await syncDispatch();
 
-      const [slackRequest] = slackRequests(requests);
+      const slackRequest = slackRequests(requests)[0]!;
       expect(slackRequest.method).toBe("POST");
-      expect(((await slackRequest.json()) as { text: string }).text).toContain(
+      expect(((await slackRequest.json()) as { text: string }).text).toBe(
         "Missing unit in generator list: `XYZ2201 XYZ0`",
       );
     });
 
-    it("doesn't notify Slack when the missing units are unchanged", async () => {
-      await storeMissingUnitsFor([...latestDispatch, unknownUnit]);
+    it("doesn't notify Slack about units it's already notified about", async () => {
+      await storeAlertsFor([...latestDispatch, unknownUnit]);
       const requests = mockApis({ dispatch: [...latestDispatch, unknownUnit] });
 
       await syncDispatch();
@@ -194,7 +210,7 @@ describe("syncDispatch", () => {
 
     await syncDispatch();
 
-    const [slackRequest] = requests.filter((request) => request.url === env.SLACK_WEBHOOK_URL);
+    const slackRequest = requests.find((request) => request.url === env.SLACK_WEBHOOK_URL)!;
     expect(((await slackRequest.json()) as { text: string }).text).toContain(
       "*Ātiamuri* (`ATI2201 ATI0`) is generating *50 MW*, a new record",
     );

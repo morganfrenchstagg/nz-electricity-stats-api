@@ -109,17 +109,13 @@ describe("documented responses", () => {
     },
   );
 
-  it.each(["/v1/dispatch/latest", "/v1/dispatch/delta"])("%s", async (path) => {
+  it("/v1/dispatch/delta", async () => {
     await env.dispatch_kv.put(
       "latestDispatch",
       JSON.stringify([rtd("ATI2201 ATI0", 50, 0, 120.5), rtd("ALB0331", 0, 20, 130)]),
     );
-    await env.dispatch_kv.put(
-      "latestOutages",
-      JSON.stringify({ "ATI2201 ATI0": [outage("ATI_0")] }),
-    );
 
-    await expectDocumentedResponse(path, path);
+    await expectDocumentedResponse("/v1/dispatch/delta", "/v1/dispatch/delta");
   });
 
   it("/v1/dispatch/{date}", async () => {
@@ -200,6 +196,22 @@ describe("documented responses", () => {
     await expectDocumentedResponse(
       "/v1/dispatch/aggregates/2025/monthly?nodes=ATI",
       "/v1/dispatch/aggregates/{year}/monthly",
+    );
+  });
+
+  it("/v1/dispatch/aggregates/quarterly", async () => {
+    await env.dispatch.put(
+      getAggregateKey("monthly", "2025"),
+      JSON.stringify({
+        data: [
+          { from: "2025-01-01", to: "2025-01-31", nodes: { "ATI2201 ATI0": { g: 50, l: 0 } } },
+        ],
+      }),
+    );
+
+    await expectDocumentedResponse(
+      "/v1/dispatch/aggregates/quarterly",
+      "/v1/dispatch/aggregates/quarterly",
     );
   });
 

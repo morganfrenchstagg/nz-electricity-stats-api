@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { env } from "cloudflare:workers";
 import { checkForMissingUnits } from "../services/missingUnits/missingUnitChecker";
 import { fetchDataFromEmiApi } from "../clients/emiApi";
@@ -12,8 +13,17 @@ import {
   findUnitsOverCapacity,
   formatUnitsOverCapacityMessage,
 } from "../services/overCapacity/overCapacityChecker";
-import { RealTimeDispatch } from "../models/realTimeDispatch";
+import {
+  RealTimeDispatch,
+  RealTimeDispatchResponse,
+  realTimeDispatchResponseSchema,
+} from "../models/realTimeDispatch";
 import { CheckpointMetadata } from "../models/checkpointMetadata";
+import {
+  findNewlyMissingUnits,
+  formatNewlyMissingMessage,
+  MissingUnitAlerts,
+} from "../services/missingUnits/missingUnitAlerts";
 
 export async function syncDispatch() {
   console.log("Syncing dispatch");
@@ -31,9 +41,8 @@ export async function syncDispatch() {
     return;
   }
 
-  const response = await fetchDataFromEmiApi();
-  if (response.status === 200) {
-    const data = (await response.json()) as any[];
+  const data = await fetchLatestDispatch();
+  if (data) {
     const lastUpdatedRtd = data[0].FiveMinuteIntervalDatetime;
 
     console.log("Latest dispatch time from EMI RTD API: " + lastUpdatedRtd);
@@ -65,25 +74,56 @@ export async function syncDispatch() {
   await env.dispatch_kv.put("latestOutages", JSON.stringify(outagesByUnit));
 }
 
+// null when EMI fails, sends no dispatch (it sometimes returns []) or sends something unusable. each is skipped, so the
+// outages still refresh, and the stale data check alerts if it keeps happening
+async function fetchLatestDispatch(): Promise<RealTimeDispatchResponse | null> {
+  const response = await fetchDataFromEmiApi();
+  if (response.status !== 200) {
+    return null;
+  }
+  const json: unknown = await response.json();
+  if (Array.isArray(json) && json.length === 0) {
+    console.log("EMI RTD API returned no dispatch, skipping");
+    return null;
+  }
+  const parsed = realTimeDispatchResponseSchema.safeParse(json);
+  if (!parsed.success) {
+    console.error(
+      "EMI RTD API returned dispatch in an unexpected shape",
+      z.prettifyError(parsed.error),
+    );
+    return null;
+  }
+  return parsed.data;
+}
+
 function getNZDateTime(): Date {
   return new Date(new Date().toLocaleString("en-US", { timeZone: "Pacific/Auckland" }));
 }
 
-async function checkForMissingUnitsAndNotify(lastDispatch: any[]) {
-  const missingUnitResponse = await checkForMissingUnits(
-    lastDispatch.map((item) => item.PointOfConnectionCode) as string[],
+// the KV key of the units alerted as missing (see MissingUnitAlerts)
+const MISSING_UNIT_ALERTS_KEY = "missingUnitAlerts";
+
+// each missing unit is only alerted once, until it's stopped being missing for a while (see findNewlyMissingUnits).
+// the first sync only records what's missing, so it doesn't alert everything that's been missing all along
+async function checkForMissingUnitsAndNotify(lastDispatch: RealTimeDispatch[]) {
+  const missing = await checkForMissingUnits(
+    lastDispatch.map((item) => item.PointOfConnectionCode),
   );
 
-  const previousMissingUnitResponse = await env.dispatch_kv.get("missingUnit");
-  if (previousMissingUnitResponse) {
-    const previousMissingUnitJson = JSON.parse(previousMissingUnitResponse);
-    if (!deepEqual(missingUnitResponse, previousMissingUnitJson)) {
-      console.log("Missing units not equal, will notify!");
-      await sendMissingUnitsToSlack(missingUnitResponse);
-    }
-  }
+  const previousAlerts = await env.dispatch_kv.get(MISSING_UNIT_ALERTS_KEY);
+  const { newlyMissing, alerts } = findNewlyMissingUnits(
+    missing,
+    previousAlerts ? (JSON.parse(previousAlerts) as MissingUnitAlerts) : {},
+    Date.now(),
+  );
+  await env.dispatch_kv.put(MISSING_UNIT_ALERTS_KEY, JSON.stringify(alerts));
 
-  await env.dispatch_kv.put("missingUnit", JSON.stringify(missingUnitResponse));
+  if (!previousAlerts || newlyMissing.length === 0) {
+    return;
+  }
+  console.log("Sending newly missing units to Slack");
+  await sendSlackMessage(formatNewlyMissingMessage(newlyMissing));
 }
 
 // each unit is only alerted once, until its capacity in the generator list is changed (e.g. if it's raised, but the
@@ -110,57 +150,4 @@ async function checkForUnitsOverCapacityAndNotify(dispatch: RealTimeDispatch[]) 
 
   console.log("Units over capacity: " + newlyOverCapacity.map((unit) => unit.node).join(", "));
   await sendSlackMessage(formatUnitsOverCapacityMessage(newlyOverCapacity));
-}
-
-function deepEqual(a: any, b: any): boolean {
-  if (a === b) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-  const keysA = Object.keys(a);
-  const keysB = Object.keys(b);
-  if (keysA.length !== keysB.length) return false;
-
-  return keysA.every((key) => deepEqual(a[key], b[key]));
-}
-
-async function sendMissingUnitsToSlack(missingUnitResponse: any) {
-  let slackMessage = "";
-  let sendMessage = false;
-  if (missingUnitResponse.substations.notInSubstationList.length > 0) {
-    slackMessage +=
-      "Missing unit in substation list: `" +
-      missingUnitResponse.substations.notInSubstationList.join("`, `") +
-      "`" +
-      "\n";
-    sendMessage = true;
-  }
-  if (missingUnitResponse.substations.notInDispatchList.length > 0) {
-    slackMessage +=
-      "Missing substation in Real Time Dispatch: `" +
-      missingUnitResponse.substations.notInDispatchList.join("`, `") +
-      "`" +
-      "\n";
-    sendMessage = true;
-  }
-  if (missingUnitResponse.generation.notInGeneratorList.length > 0) {
-    slackMessage +=
-      "Missing unit in generator list: `" +
-      missingUnitResponse.generation.notInGeneratorList.join("`, `") +
-      "`" +
-      "\n";
-    sendMessage = true;
-  }
-  if (missingUnitResponse.generation.notInDispatchList.length > 0) {
-    slackMessage +=
-      "Missing generator in Real Time Dispatch: `" +
-      missingUnitResponse.generation.notInDispatchList.join("`, `") +
-      "`";
-    sendMessage = true;
-  }
-
-  if (!sendMessage) {
-    console.log("Not sending to Slack as nothing to talk about");
-    return;
-  }
-  console.log("Sending missing units to Slack");
-  await sendSlackMessage(slackMessage);
 }

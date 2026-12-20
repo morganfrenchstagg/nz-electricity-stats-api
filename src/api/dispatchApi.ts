@@ -4,11 +4,6 @@ import { cors } from "hono/cors";
 import { checkForMissingUnits } from "../services/missingUnits/missingUnitChecker";
 import { fetchDataFromEmiApi, fetchCachedDataFromEmiApi } from "../clients/emiApi";
 import aggregatesApi from "./aggregatesApi";
-import { getSubstations } from "../clients/substations";
-import { mapBySiteCode } from "../services/rtdMapping/mapBySiteCode";
-import { getGenerators } from "../clients/generators";
-import { mapByPointOfConnectionCode } from "../services/rtdMapping/mapByPointOfConnectionCode";
-import { getOutageListFromCache } from "../clients/pocpApi";
 import { getServiceUnavailableResponse, ONE_DAY_IN_SECONDS } from "../utilities/utilities";
 import { RealTimeDispatch } from "../models/realTimeDispatch";
 import { getNZDateTime, todayInNz, toIsoDate } from "../services/nzDateTime";
@@ -20,14 +15,11 @@ import { edgeCache } from "../utilities/edgeCache";
 import { DispatchDay, readDispatchDay } from "../stores/dispatchDays";
 import { createApi, json, message } from "../openapi";
 import {
-  GeneratorSchema,
   HvdcTimeseriesSchema,
   nodeList,
   nullableTimeseriesRow,
   nzTime,
-  SubstationSchema,
   timeseriesRow,
-  UnitSchema,
 } from "./schemas";
 
 const app = createApi();
@@ -77,7 +69,8 @@ const deltaRoute = createRoute({
 
 app.openapi(deltaRoute, async (c) => {
   const rtdData = await fetchCachedDataFromEmiApi();
-  if (!rtdData) {
+  const latest = rtdData?.[0];
+  if (!rtdData || !latest) {
     return getServiceUnavailableResponse(c, "Live dispatch data is temporarily unavailable");
   }
 
@@ -87,7 +80,7 @@ app.openapi(deltaRoute, async (c) => {
 
   return c.json(
     {
-      lastUpdated: rtdData[0].FiveMinuteIntervalDatetime,
+      lastUpdated: latest.FiveMinuteIntervalDatetime,
       missingUnits: missingUnits,
     },
     200,
@@ -102,7 +95,7 @@ const rtdRoute = createRoute({
   summary: "EMI's real-time dispatch, as is",
   description:
     "A proxy to EMI's real-time dispatch API, which it caches for a minute. `/v1/dispatch/{date}` (with `since`) " +
-    "and `/v1/dispatch/latest` are usually more useful.",
+    "is usually more useful.",
   responses: {
     200: json(
       "EMI's response",
@@ -138,109 +131,6 @@ function secondsUntilNextInterval(latestTimestamp: string, intervalMinutes: numb
   );
   return (nextDate.getTime() - getNZDateTime().getTime()) / 1000;
 }
-
-const mw = z.number().openapi({ description: "MW" });
-const price = z.number().openapi({ description: "$/MWh" });
-
-const latestRoute = createRoute({
-  method: "get",
-  path: "/latest",
-  tags: ["Dispatch"],
-  operationId: "getLatestDispatch",
-  summary: "The latest interval, by station and substation",
-  description:
-    "The generators and substations, with each unit's dispatch and current outages, and each substation's points of " +
-    "connection, in the latest 5-minute interval.",
-  responses: {
-    200: json(
-      "The latest interval",
-      z
-        .object({
-          lastUpdated: nzTime,
-          substations: z.array(
-            SubstationSchema.extend({
-              pointsOfConnection: z
-                .array(
-                  z.object({
-                    pointOfConnectionCode: z.string().openapi({ example: "ALB0331" }),
-                    load: mw,
-                    generation: mw,
-                    price,
-                  }),
-                )
-                .optional()
-                .openapi({ description: "Absent when the dispatch has none at the substation" }),
-            }),
-          ),
-          generators: z.array(
-            GeneratorSchema.extend({
-              units: z.array(
-                UnitSchema.extend({
-                  dispatch: z
-                    .object({ load: mw, generation: mw, price })
-                    .optional()
-                    .openapi({ description: "Absent when the unit isn't in the dispatch" }),
-                  outages: z.array(
-                    z.object({
-                      outageBlock: z.string(),
-                      mwLost: z.number(),
-                      mwRemain: z.number(),
-                      from: z.string().openapi({ format: "date-time" }),
-                      until: z.string().openapi({ format: "date-time" }),
-                    }),
-                  ),
-                }),
-              ),
-            }),
-          ),
-        })
-        .openapi("LatestDispatch"),
-    ),
-    503: notSyncedYet,
-  },
-});
-
-app.openapi(latestRoute, async (c) => {
-  const [rtdData, outages, substations, generators] = await Promise.all([
-    fetchCachedDataFromEmiApi(),
-    getOutageListFromCache(),
-    getSubstations(),
-    getGenerators(),
-  ]);
-
-  if (!rtdData) {
-    return getServiceUnavailableResponse(c, "Live dispatch data is temporarily unavailable");
-  }
-
-  const siteCodeMap = mapBySiteCode(rtdData);
-  const pointOfConnectionCodeMap = mapByPointOfConnectionCode(rtdData);
-
-  return c.json(
-    {
-      lastUpdated: rtdData[0].FiveMinuteIntervalDatetime,
-      substations: substations.map((substation) => ({
-        ...substation,
-        pointsOfConnection: siteCodeMap.get(substation.siteId),
-      })),
-      generators: generators.map((generator) => ({
-        ...generator,
-        units: generator.units.map((unit) => ({
-          ...unit,
-          dispatch: pointOfConnectionCodeMap.get(unit.node),
-          outages:
-            outages[unit.node]?.map((o) => ({
-              outageBlock: o.outageBlock,
-              mwLost: o.mwattLost,
-              mwRemain: o.mwattRemaining,
-              from: o.timeStart,
-              until: o.timeEnd,
-            })) || [],
-        })),
-      })),
-    },
-    200,
-  );
-});
 
 // e.g. 2026-10-14 or 20261014
 const DATE_FORMAT = /^\d{4}-?\d{2}-?\d{2}$/;
@@ -351,12 +241,14 @@ function getMaxAge(day: DispatchDay, isToday: boolean): number {
 
 // date is in the format 20261008
 async function getHvdcDay(date: string): Promise<HvdcTimeseries> {
-  const [metered, em6] = await Promise.all(
-    [METERED_HVDC_DAY_PREFIX + date, EM6_HVDC_DAY_PREFIX + date].map(async (key) => {
-      const file = await env.dispatch.get(key);
-      return file ? ((await file.json()) as HvdcTimeseries) : null;
-    }),
-  );
+  const read = async (key: string) => {
+    const file = await env.dispatch.get(key);
+    return file ? ((await file.json()) as HvdcTimeseries) : null;
+  };
+  const [metered, em6] = await Promise.all([
+    read(METERED_HVDC_DAY_PREFIX + date),
+    read(EM6_HVDC_DAY_PREFIX + date),
+  ]);
   return mergeHvdcDays(metered, em6);
 }
 

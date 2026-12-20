@@ -15,7 +15,7 @@ function em6Response(halfHours: [string, number][]): Em6HvdcResponse {
   const series = (value: (flow: number) => number) =>
     halfHours.map(([time, flow]) => {
       const [year, month, day, hour, minute] = time.split(/[-T:]/).map(Number);
-      return [{ year, month: month - 1, day, hour, minute }, value(flow)];
+      return [{ year, month: month! - 1, day, hour, minute }, value(flow)];
     }) as Em6HvdcResponse["data"][string];
 
   return {

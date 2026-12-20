@@ -73,7 +73,7 @@ export type MeteredFile = {
 
 // a day of metered generation and load: each node's energy over the day, and its average generation and load over each
 // trading period
-export type MeteredDay = {
+type MeteredDay = {
   energy: Record<string, NodeEnergy>; // MWh by node
   periods: Record<string, MeteredGenerationRecord[]>; // by when the trading period starts (see getTradingPeriodStarts)
 };
@@ -282,15 +282,15 @@ function toMeteredDay(date: string, day: Map<number, Map<string, NodeEnergy>>): 
         continue;
       }
 
-      (periods[starts[period - 1]] ??= []).push(record);
+      (periods[starts[period - 1]!] ??= []).push(record);
 
       const existing = energy[node] ?? { g: 0, l: 0 };
       energy[node] = { g: existing.g + mw.g / 2, l: existing.l + mw.l / 2 };
     }
   }
 
-  for (const node in energy) {
-    energy[node] = { g: round(energy[node].g), l: round(energy[node].l) };
+  for (const [node, total] of Object.entries(energy)) {
+    energy[node] = { g: round(total.g), l: round(total.l) };
   }
 
   return { energy, periods };
@@ -305,12 +305,12 @@ function getTradingPeriods(
   const periods = new Map<number, number>();
   const hours = clockDate ? hoursInNzDay(clockDate) : 24;
 
-  for (const column in record) {
+  for (const [column, value] of Object.entries(record)) {
     const period = /^TP(\d+)$/.exec(column);
     // blank periods are 0, and the few NULL ones (in February and March 2015's embedded generation) are NaN
-    const kwh = period ? Number(record[column]) : 0;
+    const kwh = period ? Number(value) : 0;
     if (kwh) {
-      periods.set(toPeriodSinceMidnight(+period![1], hours), kwh);
+      periods.set(toPeriodSinceMidnight(+period![1]!, hours), kwh);
     }
   }
 
@@ -333,7 +333,7 @@ export function getTradingDate(record: Record<string, string>): string {
 // a column's value, as its name's case varies between files over the years (e.g. Trading_date, Trading_Date and TRADING_DATE)
 export function getColumn(record: Record<string, string>, name: string): string {
   if (name in record) {
-    return record[name];
+    return record[name]!;
   }
   const lowercase = name.toLowerCase();
   return Object.entries(record).find(([column]) => column.toLowerCase() === lowercase)?.[1] ?? "";

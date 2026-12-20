@@ -797,8 +797,8 @@ describe("get_curtailment", () => {
         series.map((unit) => [
           unit,
           unit === "KIW2201 KWE0"
-            ? { price: energy[unit] - 1, release: 1, other: 0 }
-            : { price: energy[unit], release: 0, other: 0 },
+            ? { price: energy[unit]! - 1, release: 1, other: 0 }
+            : { price: energy[unit]!, release: 0, other: 0 },
         ]),
       ),
     };
@@ -892,7 +892,7 @@ describe("search_generators", () => {
       units: [{ node: "MAN2201 MAN0", fuel: "Hydro", capacityMW: 800, commissioned: "1969-09-14" }],
     });
     const nodes = (result: ReturnType<typeof searchGenerators>) =>
-      result.stations[0].units.map((unit) => unit.node);
+      result.stations[0]!.units.map((unit) => unit.node);
     expect(nodes(huntly)).not.toContain("HLY2201 HLY3");
     expect(nodes(huntlyWithRetired)).toEqual(
       expect.arrayContaining(["HLY2201 HLY3", "HLY2201 huntly_1_4"]),

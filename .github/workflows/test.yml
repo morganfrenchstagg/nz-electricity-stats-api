@@ -25,7 +25,7 @@ jobs:
       - run: npm ci
 
       - name: Type check
-        run: npx tsc
+        run: npx tsc && npx tsc -p e2e
 
       - name: Lint
         run: npm run lint
@@ -33,5 +33,14 @@ jobs:
       - name: Check formatting
         run: npm run format:check
 
+      - name: Check for duplicated code
+        run: npm run duplicates
+
+      - name: Check for unused files, exports and dependencies
+        run: npm run knip
+
       - name: Test
         run: npm test -- --run
+
+      - name: End-to-end tests
+        run: npm run test:e2e -- --run

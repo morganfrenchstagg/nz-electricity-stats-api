@@ -14,7 +14,7 @@ export async function saveLiveDay(day: LiveDay) {
     const prices = day.pricing?.[index]?.slice(1) ?? [];
     await saveLiveInterval(
       day.series.map((node, column) =>
-        rtd(node, +values[column], 0, +(prices[column] ?? 0), time as string),
+        rtd(node, +values[column]!, 0, +(prices[column] ?? 0), time as string),
       ),
     );
   }

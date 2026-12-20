@@ -23,7 +23,7 @@ export function monthsBetween(from: string, to: string): string[] {
   const months = [] as string[];
   for (let month = from.slice(0, 7); month <= to.slice(0, 7);) {
     months.push(month);
-    const [year, monthNumber] = month.split("-").map(Number);
+    const [year, monthNumber] = month.split("-").map(Number) as [number, number];
     month =
       monthNumber === 12 ? `${year + 1}-01` : `${year}-${String(monthNumber + 1).padStart(2, "0")}`;
   }

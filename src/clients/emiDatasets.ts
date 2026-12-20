@@ -33,10 +33,17 @@ export async function listEmiDatasetBlobs(prefix: string): Promise<EmiBlob[]> {
     const xmlDoc = parseDocument(await response.text(), { xmlMode: true, decodeEntities: true });
 
     for (const blob of getElementsByTagName("Blob", xmlDoc)) {
+      const textOf = (tag: string) => {
+        const element = getElementsByTagName(tag, blob)[0];
+        if (!element) {
+          throw new Error(`An EMI dataset under ${prefix} has no ${tag}`);
+        }
+        return getText(element);
+      };
       blobs.push({
-        name: getText(getElementsByTagName("Name", blob)[0]) || "",
-        url: getText(getElementsByTagName("Url", blob)[0]),
-        lastModified: Date.parse(getText(getElementsByTagName("Last-Modified", blob)[0])),
+        name: textOf("Name"),
+        url: textOf("Url"),
+        lastModified: Date.parse(textOf("Last-Modified")),
       });
     }
 

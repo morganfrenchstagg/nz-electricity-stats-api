@@ -1,0 +1,6 @@
+{
+  "path": ["src", "e2e"],
+  "format": ["typescript"],
+  "reporters": ["console"],
+  "threshold": 1.5
+}

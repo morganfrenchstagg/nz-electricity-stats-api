@@ -3,7 +3,7 @@ import { LiveTail, Timeseries } from "../../models/timeseries";
 
 // how many of a day's latest intervals the live tail keeps: an hour of them, enough for clients that are up to date
 // (or a few intervals behind) to be answered from it rather than the whole day
-export const LIVE_TAIL_INTERVALS = 12;
+const LIVE_TAIL_INTERVALS = 12;
 
 // adds the dispatch's interval to the timeseries
 export function generateTimeseries(
@@ -12,11 +12,11 @@ export function generateTimeseries(
 ): Timeseries {
   if (
     rtdData.length === 0 ||
-    existingTimeseries.data.some((row: any[]) => row[0] === rtdData[0].FiveMinuteIntervalDatetime)
+    existingTimeseries.data.some((row: any[]) => row[0] === rtdData[0]!.FiveMinuteIntervalDatetime)
   ) {
     return existingTimeseries;
   }
-  const timestamp = rtdData[0].FiveMinuteIntervalDatetime;
+  const timestamp = rtdData[0]!.FiveMinuteIntervalDatetime;
 
   // new nodes go after the existing ones, so the existing rows' columns never move, even if EMI lists the nodes in a
   // different order. the rows from before a node appeared only need 0s adding for it
@@ -40,9 +40,9 @@ export function generateTimeseries(
 
   const width = series.length + 1;
   const data = existingTimeseries.data.map((existingRow: any[]) => padRow(existingRow, width));
-  // timeseries from before prices were added don't have them, so they're 0
+  // a row without prices gets 0s for them
   const pricing = existingTimeseries.data.map((existingRow: any[], index: number) =>
-    padRow(existingTimeseries.pricing?.[index] ?? [existingRow[0]], width),
+    padRow(existingTimeseries.pricing[index] ?? [existingRow[0]], width),
   );
 
   data.push(row);

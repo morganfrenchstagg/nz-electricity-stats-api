@@ -60,7 +60,7 @@ export async function backfillDispatched() {
       console.log("Backfilled dispatched generation for " + downloaded.join(", "));
     }
 
-    checkpoint = batch[batch.length - 1];
+    checkpoint = batch[batch.length - 1]!;
     await markDispatchedThrough(checkpoint);
   }
 

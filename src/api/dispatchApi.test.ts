@@ -8,11 +8,8 @@ import {
   emiDispatchRow,
   HVDC_TIMESERIES,
   mockEmiDispatchFiles,
-  outage,
   rtd,
 } from "../testing/fixtures";
-import { getSubstations } from "../clients/substations";
-import { getGenerators } from "../clients/generators";
 import { saveEmiDailyFile, saveLiveInterval, saveMeteredDay } from "../stores/dispatchDays";
 import { saveLiveDay } from "../testing/dispatchDays";
 import { syncDailyDispatch } from "../sync/syncDailyDispatch";
@@ -31,73 +28,12 @@ describe("dispatch api", () => {
     vi.setSystemTime(new Date("2026-10-14T09:01:00Z"));
   });
 
-  it.each(["/v1/dispatch/latest", "/v1/dispatch/delta"])(
-    "%s returns 503 before the live dispatch has been synced",
-    async (path) => {
-      const { response, json } = await getJson(path);
+  it("/v1/dispatch/delta returns 503 before the live dispatch has been synced", async () => {
+    const { response, json } = await getJson("/v1/dispatch/delta");
 
-      expect(response.status).toBe(503);
-      expect(response.headers.get("Cache-Control")).toBe("no-store");
-      expect(json).toEqual({ message: "Live dispatch data is temporarily unavailable" });
-    },
-  );
-
-  describe("GET /v1/dispatch/latest", () => {
-    beforeEach(async () => {
-      await env.dispatch_kv.put("latestDispatch", JSON.stringify(latestDispatch));
-      await env.dispatch_kv.put(
-        "latestOutages",
-        JSON.stringify({ "ATI2201 ATI0": [outage("ATI_0")] }),
-      );
-    });
-
-    it("returns each substation with its points of connection", async () => {
-      const { json } = await getJson("/v1/dispatch/latest");
-
-      expect(json.lastUpdated).toBe("2026-10-14T22:00:00");
-      expect(json.substations).toHaveLength((await getSubstations()).length);
-      expect(json.substations.find((substation: any) => substation.siteId === "ALB")).toEqual({
-        ...(await getSubstations()).find((substation) => substation.siteId === "ALB"),
-        pointsOfConnection: [
-          { pointOfConnectionCode: "ALB0331", load: 20, generation: 0, price: 130 },
-        ],
-      });
-    });
-
-    it("returns each generator unit with its dispatch and outages", async () => {
-      const { json } = await getJson("/v1/dispatch/latest");
-
-      expect(json.generators).toHaveLength((await getGenerators()).length);
-      expect(json.generators.find((generator: any) => generator.site === "ATI").units).toEqual([
-        {
-          name: "Ātiamuri",
-          unitCode: "ATI0",
-          node: "ATI2201 ATI0",
-          capacity: 84,
-          fuel: "Hydro",
-          fuelCode: "HYD",
-          commissioned: "1958-11-16T12:00:00.000Z",
-          dispatch: { load: 0, generation: 50, price: 120.5 },
-          outages: [
-            {
-              outageBlock: "ATI_0",
-              mwLost: 84,
-              mwRemain: 0,
-              from: "2026-10-14T08:00:00Z",
-              until: "2026-10-16T05:00:00Z",
-            },
-          ],
-        },
-      ]);
-    });
-
-    it("leaves out dispatch for units that aren't in the latest dispatch", async () => {
-      const { json } = await getJson("/v1/dispatch/latest");
-
-      const [unit] = json.generators.find((generator: any) => generator.site === "ARI").units;
-      expect(unit).not.toHaveProperty("dispatch");
-      expect(unit.outages).toEqual([]);
-    });
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(json).toEqual({ message: "Live dispatch data is temporarily unavailable" });
   });
 
   describe("GET /v1/dispatch/delta", () => {
@@ -122,7 +58,7 @@ describe("dispatch api", () => {
       const { json } = await getJson("/v1/dispatch/rtd");
 
       expect(json).toEqual(latestDispatch);
-      expect(requests[0].headers.get("Ocp-Apim-Subscription-Key")).toBe(env.EMI_API_KEY);
+      expect(requests[0]!.headers.get("Ocp-Apim-Subscription-Key")).toBe(env.EMI_API_KEY);
     });
   });
 
@@ -432,6 +368,17 @@ describe("dispatch api", () => {
         expect(response.headers.get("Age")).toBe("3600");
         expect(response.headers.get("X-Edge-Cached-At")).toBeNull();
         expect(response.headers.get("Link")).toBe(first.response.headers.get("Link"));
+      });
+
+      it("is turned off by EDGE_CACHE=off, as npm run dev sets", async () => {
+        env.EDGE_CACHE = "off";
+        await (await requestWorker("/v1/dispatch/2026-10-12")).finishBackgroundWork();
+        const get = vi.spyOn(env.dispatch, "get");
+
+        const { response } = await getJson("/v1/dispatch/2026-10-12");
+
+        expect(get).toHaveBeenCalled();
+        expect(response.headers.get("Cache-Control")).toBe("max-age=86400");
       });
 
       it("keeps each day for its max-age", async () => {
