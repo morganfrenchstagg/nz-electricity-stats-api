@@ -5,6 +5,7 @@ import dispatchApi from "./api/dispatchApi";
 import { getGenerators } from "./clients/generators";
 import { getSubstations } from "./clients/substations";
 import offersApi from "./api/offersApi";
+import curtailmentApi from "./api/curtailmentApi";
 import { ONE_DAY_IN_SECONDS } from "./utilities/utilities";
 import outagesApi from "./api/outagesApi";
 import transmissionLinesApi from "./api/transmissionLinesApi";
@@ -159,6 +160,7 @@ app.openapi(
 
 app.route("/v1/dispatch", dispatchApi);
 app.route("/v1/offers", offersApi);
+app.route("/v1/curtailment", curtailmentApi);
 app.route("/v1/outages", outagesApi);
 app.route("/v1/transmission-lines", transmissionLinesApi);
 

@@ -37,22 +37,7 @@ function parse(input: string): [string, string | undefined, string | undefined] 
   return [year!, month, day];
 }
 
-export function addDays(date: string, days: number): string {
-  return new Date(Date.parse(date) + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-}
-
-// each month from from's to to's, e.g. 2025-11, 2025-12, 2026-01
-export function monthsBetween(from: string, to: string): string[] {
-  const months = [] as string[];
-  for (
-    let month = from.slice(0, 7);
-    month <= to.slice(0, 7);
-    month = addDays(getMonthBounds(month).to, 1).slice(0, 7)
-  ) {
-    months.push(month);
-  }
-  return months;
-}
+export { addDays, monthsBetween } from "../services/nzDateTime";
 
 // the instant an NZ time without an offset (e.g. 2026-11-07T18:00) is. the offset at the time read as UTC is only wrong
 // within 13 hours of a daylight saving change, so it's checked again at the instant that gives

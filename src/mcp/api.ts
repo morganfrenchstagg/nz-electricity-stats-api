@@ -19,6 +19,10 @@ export class ApiClient {
     }
     if (!response.ok) {
       const body = (await response.json().catch(() => null)) as { message?: string } | null;
+      // the tools pass their arguments on to the routes, so a 400 is the agent's to fix
+      if (response.status === 400 && body?.message) {
+        throw new ToolInputError(body.message);
+      }
       throw new Error(
         `${path} returned ${response.status}${body?.message ? `: ${body.message}` : ""}`,
       );

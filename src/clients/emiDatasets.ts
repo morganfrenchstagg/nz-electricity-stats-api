@@ -4,6 +4,9 @@ import { parseDocument } from "htmlparser2";
 const emiDatasetsUrl =
   "https://emidatasets.blob.core.windows.net/publicdata?restype=container&comp=list";
 
+// where each blob's file is downloaded from, by its name
+export const EMI_DATASETS_FILES_URL = "https://emidatasets.blob.core.windows.net/publicdata/";
+
 export type EmiBlob = {
   name: string;
   url: string;

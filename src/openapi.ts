@@ -14,7 +14,8 @@ export const DOCUMENT_CONFIG = {
     description:
       "New Zealand's electricity market: real-time and historical dispatch and prices by node, energy aggregated by " +
       "day, week, month and year back to 1997, national generation by fuel each quarter back to 1974, " +
-      "generators' offers, generation outages, the HVDC, and the stations, substations and transmission lines.\n\n" +
+      "generators' offers, wind and solar curtailment, generation outages, the HVDC, and the stations, substations " +
+      "and transmission lines.\n\n" +
       "The data is republished from the Electricity Authority's EMI, Transpower, em6 and MBIE. `GET /v1/attribution` lists " +
       "each source and the credit to give it, and every `/v1` response links to it with a " +
       '`Link: </v1/attribution>; rel="license"` header. There\'s no authentication.\n\n' +
@@ -32,6 +33,10 @@ export const DOCUMENT_CONFIG = {
         "Each node's energy by day, week, month or year, and national generation by fuel each quarter",
     },
     { name: "Offers", description: "Generators' energy offers" },
+    {
+      name: "Curtailment",
+      description: "How much more wind and solar could have generated than they were dispatched to",
+    },
     { name: "Outages", description: "Generation outages from Transpower's POCP" },
   ],
 };

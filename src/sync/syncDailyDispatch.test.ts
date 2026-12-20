@@ -64,7 +64,7 @@ describe("syncDailyDispatch", () => {
     expect(await getSyncedThrough()).toEqual({ date: "2026-10-12", updatedAt: Date.now() });
   });
 
-  it("uses each unit's initial MW as its generation, noting whether it matches what it was dispatched to", async () => {
+  it("uses each unit's initial MW as its generation, keeping what it was dispatched to when that differs", async () => {
     mockEmi([
       {
         date: "20261012",
@@ -86,10 +86,10 @@ describe("syncDailyDispatch", () => {
 
     expect(await readEmiDailyFile("2026-10-12")).toEqual({
       "2026-10-12T00:00:00": [
-        { p: "ATI2201 ATI0", l: 0, g: 15.829, c: 100, m: false },
-        { p: "BEN2202 BEN0", l: 0, g: 67.4, c: 100, m: false },
+        { p: "ATI2201 ATI0", l: 0, g: 15.829, c: 100, m: false, d: 0 },
+        { p: "BEN2202 BEN0", l: 0, g: 67.4, c: 100, m: false, d: 240.389 },
         { p: "BPE0331 TWF0", l: 0, g: 14.12, c: 100, m: true },
-        { p: "MHO0331 MHO0", l: 0, g: -0.3, c: 100, m: false },
+        { p: "MHO0331 MHO0", l: 0, g: -0.3, c: 100, m: false, d: 0 },
         { p: "HLY0331 RHO99", l: 1.6, g: 0, c: 100, m: true },
         { p: "ALB0331", l: 60.933, g: 0, c: 100 },
       ],
@@ -121,12 +121,13 @@ describe("syncDailyDispatch", () => {
     expect(await readEmiDailyFile("2026-10-12")).toEqual({});
   });
 
-  it("re-downloads files EMI has republished, queueing them for re-aggregation without moving the checkpoint backwards", async () => {
+  it("re-downloads files EMI has republished, queueing them for re-aggregation and curtailment without moving the checkpoint backwards", async () => {
     vi.setSystemTime(new Date("2026-10-13T00:00:00Z"));
     await saveEmiDailyFile("2026-10-11", {});
     await saveEmiDailyFile("2026-10-12", {});
     await markSyncedThrough("2026-10-12");
     await env.dispatch_kv.put("latestAggregatedDispatchDate", "2026-10-12");
+    await env.dispatch_kv.put("latestCurtailmentDate", "2026-10-12");
     vi.setSystemTime(new Date("2026-10-14T02:00:00Z"));
 
     const requests = mockEmi([
@@ -140,6 +141,9 @@ describe("syncDailyDispatch", () => {
     expect(await readEmiDailyFile("2026-10-11")).toHaveProperty("2026-10-11T00:00:00");
     expect((await getSyncedThrough())?.date).toBe("2026-10-12");
     expect(await env.dispatch_kv.get("dispatchDatesToReaggregate")).toBe(
+      JSON.stringify(["2026-10-11"]),
+    );
+    expect(await env.dispatch_kv.get("curtailmentDatesToRecalculate")).toBe(
       JSON.stringify(["2026-10-11"]),
     );
   });
