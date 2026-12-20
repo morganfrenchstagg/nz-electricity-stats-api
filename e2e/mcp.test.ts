@@ -35,6 +35,7 @@ describe("the MCP server", () => {
 
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "get_current_state",
+      "get_curtailment",
       "get_day_profile",
       "get_energy",
       "get_generating_capacity",
