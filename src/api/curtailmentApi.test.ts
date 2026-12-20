@@ -45,11 +45,27 @@ describe("curtailment api", () => {
   });
 
   describe("GET /v1/curtailment/:date", () => {
-    it("returns a day's curtailment, cached for a day", async () => {
+    it("returns a day's curtailment at the end of each interval, cached for a day", async () => {
       const { response, body } = await getJson("/v1/curtailment/20261217");
 
-      expect(body).toEqual(day("2026-12-17", { [KWD]: 1, [KWE]: 2 }));
+      expect(body).toEqual({
+        ...day("2026-12-17", { [KWD]: 1, [KWE]: 2 }),
+        data: [["2026-12-17T00:05:00", 12, 24]],
+      });
       expect(response.headers.get("Cache-Control")).toBe("max-age=86400");
+    });
+
+    it("starts a day with the last interval of the day before", async () => {
+      await saveCurtailmentDays([
+        { ...day("2026-12-17", { [KWD]: 1 }), data: [["2026-12-17T23:55:00", 7]] },
+      ]);
+
+      const { body } = await getJson("/v1/curtailment/2026-12-18");
+
+      expect(body.data).toEqual([
+        ["2026-12-18T00:00:00", 7, 0],
+        ["2026-12-18T00:05:00", 36, 48],
+      ]);
     });
 
     it("returns the latest day with curtailment, cached for an hour", async () => {

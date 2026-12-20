@@ -9,7 +9,7 @@ import {
   ONE_HOUR_IN_SECONDS,
 } from "../utilities/utilities";
 import { addDays, monthsBetween, toIsoDate } from "../services/nzDateTime";
-import { CurtailmentCause } from "../services/curtailment/curtailment";
+import { atDispatchedTimes, CurtailmentCause } from "../services/curtailment/curtailment";
 import {
   CURTAILMENT_START,
   CurtailmentMonth,
@@ -108,8 +108,10 @@ const dayRoute = createRoute({
           }),
           data: z.array(timeseriesRow(nzTime)).openapi({
             description:
-              "A row for each interval: its NZ time, then each unit's curtailment (MW). On the day daylight saving " +
-              "ends, the repeated hour is its second time through",
+              "A row for each interval, at the NZ time it ends, as that's when its units were dispatched to be at " +
+              "what they were, then each unit's curtailment (MW). It's beside each unit's MW at the same time in " +
+              "`/v1/dispatch`, which is its MW at the start of the next interval. Midnight's is the last interval " +
+              "of the day before. On the day daylight saving ends, the repeated hour is its second time through",
             example: [["2026-12-18T00:00:00", 5.7, 22.8]],
           }),
           energy: EnergyByCauseSchema,
@@ -132,14 +134,19 @@ app.openapi(dayRoute, async (c) => {
     date = latest;
   }
 
-  const day = await readCurtailmentDay(toIsoDate(date));
+  const [day, dayBefore] = await Promise.all([
+    readCurtailmentDay(toIsoDate(date)),
+    readCurtailmentDay(addDays(toIsoDate(date), -1)),
+  ]);
   if (!day) {
     return c.json({ message: "No curtailment for this date" }, 404);
   }
 
   // a day is calculated again if EMI republishes its dispatch, which it usually does within a few days
   const maxAgeSeconds = c.req.param("date") === "latest" ? ONE_HOUR_IN_SECONDS : ONE_DAY_IN_SECONDS;
-  return c.json(day, 200, { "Cache-Control": `max-age=${maxAgeSeconds}` });
+  return c.json(atDispatchedTimes(day, dayBefore), 200, {
+    "Cache-Control": `max-age=${maxAgeSeconds}`,
+  });
 });
 
 const rangeRoute = createRoute({

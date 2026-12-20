@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { calculateCurtailment, DayFogp, DayOffers } from "./curtailment";
+import { atDispatchedTimes, calculateCurtailment, DayFogp, DayOffers } from "./curtailment";
 import { HistoricalDispatchRecord } from "../../models/historicalDispatchRecord";
 
 const KWD = "GOR0331 KWD0";
@@ -202,5 +202,47 @@ describe("calculateCurtailment", () => {
     expect(
       calculateCurtailment("2026-12-18", { "2026-12-18T00:00:00": [unit(KWD, 1, 5)] }, {}, {}),
     ).toEqual({ date: "2026-12-18", series: [], data: [["2026-12-18T00:00:00"]], energy: {} });
+  });
+});
+
+describe("atDispatchedTimes", () => {
+  const energy = {};
+
+  it("puts each interval's curtailment at its end, and the day before's last at midnight", () => {
+    const dayBefore = {
+      date: "2026-12-17",
+      series: [WHL, KWD],
+      data: [
+        ["2026-12-17T23:50:00", 1, 2],
+        ["2026-12-17T23:55:00", 3, 4],
+      ] as [string, ...number[]][],
+      energy,
+    };
+    const day = {
+      date: "2026-12-18",
+      series: [KWD, KWE],
+      data: [
+        ["2026-12-18T00:00:00", 5, 6],
+        ["2026-12-18T23:55:00", 7, 8],
+      ] as [string, ...number[]][],
+      energy,
+    };
+
+    expect(atDispatchedTimes(day, dayBefore).data).toEqual([
+      // Kaiwera Downs' 4MW, and none for KWE, which wasn't in the day before's series
+      ["2026-12-18T00:00:00", 4, 0],
+      ["2026-12-18T00:05:00", 5, 6],
+    ]);
+  });
+
+  it("starts at 00:05 without the day before", () => {
+    const day = {
+      date: "2026-12-18",
+      series: [KWD],
+      data: [["2026-12-18T00:00:00", 5]] as [string, ...number[]][],
+      energy,
+    };
+
+    expect(atDispatchedTimes(day, null).data).toEqual([["2026-12-18T00:05:00", 5]]);
   });
 });
