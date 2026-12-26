@@ -58,7 +58,7 @@ const EnergyByCauseSchema = z
       }),
       other: z.number().openapi({
         description:
-          "Dispatched under what it was generating without its offers being why, e.g. a constraint",
+          "Held under what it could generate without its offers being why, e.g. by a constraint",
       }),
     }),
   )
@@ -69,9 +69,9 @@ const EnergyByCauseSchema = z
 
 const CURTAILMENT_DESCRIPTION =
   "How much more wind and solar units could have generated than they were dispatched to. What a unit could have " +
-  "generated is its own forecast of generation potential (FOGP) for the trading period, up to what it offered, which " +
-  "is what the market system takes it to be while it's curtailed. It's a forecast, so over a single half hour it's " +
-  "often 10-15% out either way, but it isn't biased, so it's much closer over a day or more. From 1 August 2023.";
+  "generated is what the market system took it to be, up to what it offered: its own forecast of generation potential " +
+  "(FOGP) while it's curtailed. It's a forecast, so over a single interval it's often ~15% out either way, but it's " +
+  "much closer over a day or more. From 1 August 2023.";
 
 const dayRoute = createRoute({
   method: "get",

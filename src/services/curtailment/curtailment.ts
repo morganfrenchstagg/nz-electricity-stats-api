@@ -1,5 +1,6 @@
 import { HistoricalDispatchRecord } from "../../models/historicalDispatchRecord";
-import { tradingPeriodOf } from "./tradingPeriod";
+import { DayPotentials } from "./caseFile";
+import { intervalMinutes, tradingPeriodOf } from "./tradingPeriod";
 
 type Tranche = { tranche: number; megawatts: number; price: number };
 
@@ -14,7 +15,8 @@ export type DayFogp = Record<string, Record<string, number>>;
  * - price: it was held at the offers it priced under the nodal price, or partly dispatched in the tranche setting it
  * - release: the price is over its offers again, and the market system is stepping it back up to what it can generate
  *   (15MW each interval) rather than letting it straight there
- * - other: dispatched under what it was generating without its offers being why, e.g. a constraint
+ * - other: held under what it could generate without its offers being why, e.g. by a constraint, or because it sets the
+ *   risk that reserves are bought for
  */
 export type CurtailmentCause = "price" | "release" | "other";
 
@@ -33,22 +35,32 @@ const PRICE_TOLERANCE = 0.01;
 // MW differences under this are rounding and SCADA noise rather than dispatch
 const MW_TOLERANCE = 0.5;
 
-const INTERVAL_HOURS = 5 / 60;
+// a unit that isn't curtailed is dispatched to exactly what it's generating, or for some (e.g. Turitea) often to exactly
+// this much over it
+const UNCURTAILED_STEP = 2;
+
+// EMI's MW are to 3 decimal places, so differences under this are none
+const EXACT_TOLERANCE = 0.0015;
 
 /**
  * How much more intermittent units (wind and solar) could have generated in each interval of a day than they were
  * dispatched to, and why they weren't.
  *
- * What a unit could have generated is its own forecast of generation potential (FOGP) for the trading period, but no
- * more than it offered. It's what the market system itself takes it to be while a unit's curtailed (otherwise it uses
- * what the unit's generating), and within ~1% of the market system's over the first week of December 2026 at Kaiwera
- * Downs, but it's still a forecast: over any one half hour it's often 10-15% out either way.
+ * What a unit could have generated is what the market system itself took it to be in that interval (potentials, from
+ * its case files), but no more than it offered. That's what it's generating, or while it's curtailed its own forecast of
+ * generation potential (FOGP) for the trading period, so it's still a forecast: over any one half hour it's often
+ * 10-15% out either way. A unit's curtailed when it's dispatched under it.
  *
- * A unit's curtailed when it's dispatched under what it's offered, and either
+ * Without the market system's (EMI hasn't published the interval's case file), it's estimated: its FOGP is what it could
+ * have generated, and it's curtailed when it's dispatched under what it's offered, and either
  * - its price is why: it's dispatched to at least what it offered under the nodal price
  * - it's being stepped back up: dispatched over what it's generating, with its offers priced in
- * - something else is: dispatched under what it's generating
- * Otherwise it's generating what it can, even under its forecast.
+ * - something else is: dispatched under what it's generating, or about to what it's generating straight after being
+ *   curtailed, as a unit that's held follows its dispatch. It's let go once it's dispatched to exactly what it's
+ *   generating
+ * Otherwise it's generating what it can, even under its forecast. Over 14 days through 2026 this gave 6% more
+ * curtailment than the market system's potentials, mostly from units dispatched to all they could generate in the
+ * tranche setting the price, which look the same as ones held there.
  *
  * A unit left out of an interval was at 0MW (EMI's files leave out units at 0MW initial and dispatched), with its point
  * of connection's price. When that's missing too, its price isn't known, and it isn't counted.
@@ -58,18 +70,23 @@ export function calculateCurtailment(
   intervals: Record<string, HistoricalDispatchRecord[]>,
   offers: DayOffers,
   fogp: DayFogp,
+  potentials: DayPotentials | null,
 ): CurtailmentDay {
   const series = [...new Set(Object.values(fogp).flatMap(Object.keys))].sort();
   const energy = Object.fromEntries(
     series.map((unit) => [unit, { price: 0, release: 0, other: 0 }]),
   );
   const data: CurtailmentDay["data"] = [];
+  let curtailedBefore = new Set<string>(); // the units curtailed in the interval before
 
-  for (const interval of Object.keys(intervals).sort()) {
+  const times = Object.keys(intervals).sort();
+  for (const [i, interval] of times.entries()) {
+    const hours = intervalMinutes(interval, times[i + 1]) / 60;
     const tradingPeriod = String(tradingPeriodOf(interval));
     // an interval RTD was run again for has each run's records, the last one last
     const records = new Map(intervals[interval]!.map((record) => [record.p, record]));
     const row: [string, ...number[]] = [interval];
+    const curtailed = new Set<string>();
 
     for (const unit of series) {
       const curtailment = curtailmentOf(
@@ -77,14 +94,18 @@ export function calculateCurtailment(
         records.get(unit.split(" ")[0]!)?.c,
         offers[tradingPeriod]?.[unit] ?? [],
         fogp[tradingPeriod]?.[unit],
+        potentials?.[interval]?.[unit],
+        curtailedBefore.has(unit),
       );
       row.push(round(curtailment?.megawatts ?? 0));
       if (curtailment) {
-        energy[unit]![curtailment.cause] += curtailment.megawatts * INTERVAL_HOURS;
+        curtailed.add(unit);
+        energy[unit]![curtailment.cause] += curtailment.megawatts * hours;
       }
     }
 
     data.push(row);
+    curtailedBefore = curtailed;
   }
 
   for (const causes of Object.values(energy)) {
@@ -127,9 +148,12 @@ function curtailmentOf(
   pointOfConnectionPrice: number | string | undefined,
   tranches: Tranche[],
   forecast: number | undefined,
+  marketPotential: number | undefined,
+  curtailedBefore: boolean,
 ): { megawatts: number; cause: CurtailmentCause } | null {
   const price = record ? +record.c : pointOfConnectionPrice;
-  if (forecast === undefined || price === undefined) {
+  const potential = marketPotential ?? forecast;
+  if (potential === undefined || price === undefined) {
     return null;
   }
 
@@ -137,20 +161,38 @@ function curtailmentOf(
   const dispatched = record ? (record.d ?? initial) : 0;
   const offered = sum(tranches);
   const pricedIn = sum(tranches.filter((tranche) => tranche.price < +price - PRICE_TOLERANCE));
+  const megawatts = Math.min(potential, offered) - dispatched;
+  const heldByPrice = dispatched >= pricedIn - MW_TOLERANCE;
 
-  const cause: CurtailmentCause | null =
-    dispatched >= offered - MW_TOLERANCE
-      ? null
-      : dispatched >= pricedIn - MW_TOLERANCE
-        ? "price"
-        : dispatched > initial + MW_TOLERANCE
-          ? "release"
-          : dispatched < initial - MW_TOLERANCE
-            ? "other"
-            : null;
+  if (marketPotential !== undefined) {
+    if (megawatts <= MW_TOLERANCE) {
+      return null;
+    }
+    const steppedUp = dispatched - initial > MW_TOLERANCE;
+    return { megawatts, cause: heldByPrice ? "price" : steppedUp ? "release" : "other" };
+  }
 
-  const megawatts = Math.min(forecast, offered) - dispatched;
-  return cause && megawatts > 0 ? { megawatts, cause } : null;
+  if (megawatts <= 0 || dispatched >= offered - MW_TOLERANCE) {
+    return null;
+  }
+  const cause = heldByPrice ? "price" : causeFromStep(dispatched - initial, curtailedBefore);
+  return cause && { megawatts, cause };
+}
+
+// without the market system's potential, why a unit whose offers are all priced in was curtailed, from how far its
+// dispatch is over what it's generating (MW), or null if it wasn't
+function causeFromStep(step: number, curtailedBefore: boolean): CurtailmentCause | null {
+  if (isExactly(step, 0) || isExactly(step, UNCURTAILED_STEP)) {
+    return null;
+  }
+  if (step > MW_TOLERANCE) {
+    return "release";
+  }
+  return step < -MW_TOLERANCE || curtailedBefore ? "other" : null;
+}
+
+function isExactly(value: number, target: number): boolean {
+  return Math.abs(value - target) < EXACT_TOLERANCE;
 }
 
 function sum(tranches: Tranche[]): number {

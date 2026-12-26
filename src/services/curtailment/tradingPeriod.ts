@@ -1,3 +1,5 @@
+import { addDays } from "../nzDateTime";
+
 const HALF_HOUR_MS = 30 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -46,4 +48,21 @@ export function tradingPeriodOf(interval: string): number {
     throw new Error(`${interval} isn't a time in NZ`);
   }
   return Math.floor((time - midnight) / HALF_HOUR_MS) + 1;
+}
+
+// EMI's daily files leave out a few intervals a day. the longest gap is usually 20 minutes, so one over an hour is a file
+// missing part of the day, rather than what was dispatched at the start of it being held through it
+const MAX_INTERVAL_MINUTES = 60;
+
+/**
+ * How long what was dispatched in an interval was held (minutes), from its NZ time and the next interval the day has:
+ * until that one, as units stay at what they were dispatched to until they're dispatched again, or midnight without one.
+ */
+export function intervalMinutes(interval: string, next: string | undefined): number {
+  const nextTime = next ?? addDays(interval.slice(0, 10), 1) + "T00:00:00";
+  const minutesByClock = (Date.parse(nextTime + "Z") - Date.parse(interval + "Z")) / 60_000;
+  const minutes = (fromNzLocalTime(nextTime)! - fromNzLocalTime(interval)!) / 60_000;
+  // when daylight saving starts the clock skips an hour, and when it ends a day only keeps the second time through the
+  // hour that repeats, so whichever's shorter leaves that hour out
+  return Math.min(minutesByClock, minutes, MAX_INTERVAL_MINUTES);
 }

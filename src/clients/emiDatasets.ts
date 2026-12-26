@@ -11,6 +11,7 @@ export type EmiBlob = {
   name: string;
   url: string;
   lastModified: number; // epoch ms
+  size: number; // bytes
 };
 
 /**
@@ -44,6 +45,7 @@ export async function listEmiDatasetBlobs(prefix: string): Promise<EmiBlob[]> {
         name: textOf("Name"),
         url: textOf("Url"),
         lastModified: Date.parse(textOf("Last-Modified")),
+        size: +textOf("Content-Length"),
       });
     }
 

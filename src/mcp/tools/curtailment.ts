@@ -151,12 +151,12 @@ export async function getCurtailment(api: ApiClient, args: CurtailmentArgs) {
     },
     notes: [
       "Curtailment is how much more a wind or solar unit could have generated than it was dispatched to. What it could have " +
-        "generated is its own forecast of generation potential, up to what it offered, which is also what the market " +
-        "system uses while it's curtailed. It's a forecast, so a single half hour is often 10-15% out either way, but " +
+        "generated is what the market system took it to be, up to what it offered: its own forecast of generation " +
+        "potential while it's curtailed. It's a forecast, so a single interval is often ~15% out either way, but " +
         "totals over days are much closer.",
       "price: held back because the nodal price was under its offers (e.g. Kaiwera Downs offers most of its output at " +
-        "a few dollars). release: being stepped back up 15 MW an interval once the price rose again. other: dispatched " +
-        "under what it was generating for another reason, e.g. a constraint.",
+        "a few dollars). release: being stepped back up 15 MW an interval once the price rose again. other: held " +
+        "under what it could generate for another reason, e.g. a constraint.",
       "Units and periods that weren't curtailed aren't listed. Days are only calculated once EMI has published both " +
         "their dispatch and offers.",
     ],
