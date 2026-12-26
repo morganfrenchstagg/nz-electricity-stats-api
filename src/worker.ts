@@ -11,6 +11,7 @@ import { backfillFogp } from "./sync/backfillFogp";
 import { checkForStaleData } from "./sync/staleDataCheck";
 import { backfillDispatched } from "./sync/backfillDispatched";
 import { syncCurtailment } from "./sync/syncCurtailment";
+import { syncPotentials } from "./sync/syncPotentials";
 
 async function scheduled(controller: ScheduledController) {
   switch (controller.cron) {
@@ -51,6 +52,11 @@ async function scheduled(controller: ScheduledController) {
     // the curtailment needs. it only rewrites days the daily sync isn't about to, as it stops at the synced-through day
     case "35 * * * *":
       await backfillDispatched();
+      break;
+    // after the daily dispatch sync (at 02), as the days it stored need their potentials, and before the curtailment sync
+    // (at 55), which calculates the days it saves again
+    case "10 * * * *":
+      await syncPotentials();
       break;
     // after the offers sync (at 45), as a day's curtailment needs its offers as well as its dispatch
     case "55 * * * *":

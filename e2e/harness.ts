@@ -11,6 +11,12 @@ export const SECRETS = {
 // the cron schedules in wrangler.json, by what each runs (see worker.ts)
 export const CRON = {
   dispatch: "*/2 * * * *",
+  dailyDispatch: "02 * * * *",
+  potentials: "10 * * * *",
+  fogpBackfill: "25 * * * *",
+  dispatchedBackfill: "35 * * * *",
+  offers: "45 * * * *",
+  curtailment: "55 * * * *",
 } as const;
 
 /**

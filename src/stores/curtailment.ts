@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { CurtailmentCause, CurtailmentDay } from "../services/curtailment/curtailment";
+import { getWriteTimes } from "./writeTimes";
 
 /**
  * How curtailment is stored, in the dispatch bucket: each day's (e.g. curtailment-day-20261218), as the API returns it,
@@ -46,6 +47,11 @@ async function readJson<T>(key: string): Promise<T | null> {
 
 export function readCurtailmentDay(date: string): Promise<CurtailmentDay | null> {
   return readJson<CurtailmentDay>(dayKey(date));
+}
+
+// when each day was last calculated (ms since epoch), by day
+export function getCurtailmentWriteTimes(): Promise<Map<string, number>> {
+  return getWriteTimes(DAY_PREFIX);
 }
 
 // month is e.g. 2026-12

@@ -14,6 +14,7 @@ export const EM6_HVDC_URL = "https://www.transpower.co.nz/em6/data/hvdc";
 export type ListedBlob = {
   name: string;
   lastModified?: string; // e.g. Wed, 14 Oct 2026 01:00:00 GMT
+  size?: number; // bytes
 };
 
 // one page of an Azure blob container listing, as returned for EMI's public datasets
@@ -26,6 +27,7 @@ export function emiBlobListing(blobs: ListedBlob[], nextMarker?: string): Respon
 			<Url>${EMI_DATASETS_FILES_URL}${blob.name}</Url>
 			<Properties>
 				<Last-Modified>${blob.lastModified ?? "Wed, 14 Oct 2026 01:00:00 GMT"}</Last-Modified>
+				<Content-Length>${blob.size ?? 1000}</Content-Length>
 			</Properties>
 		</Blob>`,
     )

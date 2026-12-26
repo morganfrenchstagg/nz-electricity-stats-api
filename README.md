@@ -140,15 +140,23 @@ EMI's offers have FOGP from 24 October 2019, so `fogp` is empty before then. The
 
 `/v1/curtailment/:date` (or `latest`) has how much more each wind and solar unit could have generated than it was dispatched to in each 5-minute interval of an NZ day (MW), and over the day (MWh) by why. `/v1/curtailment?from=&to=&resolution=daily|monthly` has each unit's MWh in each day or month of a range, from the monthly files the sync keeps alongside the days.
 
-What a unit could have generated is its own forecast of generation potential (FOGP, see above) for the trading period, up to what it offered. While a unit is curtailed, that's what the market system itself takes it to be: RTD's case files (EMI's `DispatchAndPricing/CaseFiles/RTD`) have each intermittent unit's `IGPOTENTIALMW`, which is its FOGP while it's curtailed and its SCADA output otherwise. Over 1-9 December 2026, this is within 1% of what those give for Kaiwera Downs (10 MWh a day out on average). It's still a forecast, though: tested on intervals that weren't curtailed, a half hour is often 10-15% out either way, but it isn't biased.
-
-A unit is curtailed when it's dispatched under what it offered and either
+What a unit could have generated is what the market system itself took it to be, up to what it offered. EMI publishes a case file for each time RTD was run (`DispatchAndPricing/CaseFiles/RTD`), with each intermittent unit's `IGPOTENTIALMW`: its SCADA output, or while it's curtailed its own forecast of generation potential (FOGP, see above). A unit is curtailed when it's dispatched under that, for one of these reasons:
 
 - **price**: its offers are why. It's dispatched to at least the MW it offered under the nodal price, so it's held at its cheaper tranches (e.g. Kaiwera Downs offers 21 MW at $0-0.01 and the rest at a few dollars, so it sits at 21 MW while the Southland price is under that) or partly dispatched in the tranche setting the price
 - **release**: the price has gone back over its offers, and it's being stepped back up to what it can generate. The market system dispatches it 15 MW over what it's generating each interval rather than letting it straight there
-- **other**: it's dispatched under what it's generating without its offers being why, e.g. a constraint
+- **other**: it's held under what it could generate without its offers being why, e.g. by a constraint, or because it sets the risk that reserves are bought for (Turitea often does)
 
-Otherwise it's generating what it can, even when that's under its forecast (wind persistence: RTD dispatches an intermittent unit to what it's generating when it isn't curtailed). A unit left out of an interval was at 0 MW, as EMI's files leave out units at 0 MW initial and dispatched, and is priced at its point of connection.
+It's still a forecast: tested on intervals that weren't curtailed, it's about 15% out in any one interval, but only about 2% high overall, so it's much closer over a day or more.
+
+The potentials sync reads each day's case files once its dispatch is synced, latest day first, and saves what they give each unit (`potential-YYYYMMDD` in R2). A day has ~290 case files of ~260KB, so it only downloads the ~15KB it needs from each. The curtailment sync then calculates the day again. Until then, and for any interval without a case file, curtailment is estimated: a unit's FOGP is what it could have generated, and it's curtailed when it's dispatched under what it offered and
+
+- its offers are why, as above
+- it's dispatched over what it's generating (release)
+- it's dispatched under what it's generating, or at about what it's generating straight after being curtailed, as a unit that's held follows its dispatch (other)
+
+Otherwise it's taken to be generating what it can, even when that's under its forecast (wind persistence: RTD dispatches an intermittent unit to exactly what it's generating when it isn't curtailed, or for some, e.g. Turitea, often to exactly 2 MW over it). Over 14 days through 2026 the estimate was 6% over what the case files give.
+
+A unit left out of an interval was at 0 MW, as EMI's files leave out units at 0 MW initial and dispatched, and is priced at its point of connection. EMI's files also leave out a few intervals a day, as RTD isn't always run every 5 minutes, so in the MWh each interval's curtailment lasts until the next interval the day has (up to an hour).
 
 This needs what each unit was dispatched to, not just its initial MW (`g`), so the daily files keep it as `d` where the two differ. Files stored before that are downloaded again, back to 1 August 2023 (when Kaiwera Downs was commissioned), and each day's curtailment is calculated once its file has been and its offers have been synced, so it starts from then.
 

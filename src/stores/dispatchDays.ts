@@ -11,6 +11,7 @@ import {
   toLiveTail,
 } from "../services/timeseries/timeseries";
 import { todayInNz, toIsoDate } from "../services/nzDateTime";
+import { getWriteTimes } from "./writeTimes";
 
 /**
  * How each dispatch day is stored, in the dispatch bucket: EMI daily files, metered days, live days and the live tail,
@@ -88,26 +89,8 @@ export async function markSyncedThrough(date: string) {
 
 // when each stored EMI daily file for a day after the given one (or every one) was written (ms since epoch), by day, so
 // the daily sync can tell which EMI has republished since
-export async function getEmiDailyFileWriteTimes(after?: string): Promise<Map<string, number>> {
-  const writeTimes = new Map<string, number>();
-  let cursor: string | undefined;
-
-  do {
-    const listing = await env.dispatch.list({
-      prefix: EMI_DAILY_FILE_PREFIX,
-      startAfter: after && emiDailyFileKey(after),
-      cursor,
-    });
-    for (const object of listing.objects) {
-      writeTimes.set(
-        toIsoDate(object.key.slice(EMI_DAILY_FILE_PREFIX.length)),
-        object.uploaded.getTime(),
-      );
-    }
-    cursor = listing.truncated ? listing.cursor : undefined;
-  } while (cursor);
-
-  return writeTimes;
+export function getEmiDailyFileWriteTimes(after?: string): Promise<Map<string, number>> {
+  return getWriteTimes(EMI_DAILY_FILE_PREFIX, after);
 }
 
 export async function saveMeteredDay(date: string, periods: MeteredDayPeriods) {

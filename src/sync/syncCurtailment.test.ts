@@ -1,8 +1,9 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { queueCurtailmentRecalculation, syncCurtailment } from "./syncCurtailment";
 import { markDispatchedThrough, saveEmiDailyFile } from "../stores/dispatchDays";
+import { savePotentials } from "../stores/potentials";
 import {
   CURTAILMENT_THROUGH_KEY,
   getLatestCurtailmentDay,
@@ -55,11 +56,11 @@ describe("syncCurtailment", () => {
       date: "2023-08-02",
       series: [KWD],
       data: [["2023-08-02T00:00:00", 36]],
-      energy: { [KWD]: { price: 3, release: 0, other: 0 } },
+      energy: { [KWD]: { price: 36, release: 0, other: 0 } },
     });
     expect(await readCurtailmentMonth("2023-08")).toEqual({
-      "2023-08-01": { [KWD]: { price: 1.25, release: 0, other: 0 } },
-      "2023-08-02": { [KWD]: { price: 3, release: 0, other: 0 } },
+      "2023-08-01": { [KWD]: { price: 15, release: 0, other: 0 } },
+      "2023-08-02": { [KWD]: { price: 36, release: 0, other: 0 } },
     });
     expect(await env.dispatch_kv.get(CURTAILMENT_THROUGH_KEY)).toBe("2023-08-02");
     expect(await getLatestCurtailmentDay()).toBe("2023-08-02");
@@ -121,7 +122,7 @@ describe("syncCurtailment", () => {
     // a day without curtailment has no units in its month
     expect(await readCurtailmentMonth("2026-12")).toEqual({
       "2026-12-17": {},
-      "2026-12-18": { [KWD]: { price: 1.25, release: 0, other: 0 } },
+      "2026-12-18": { [KWD]: { price: 15, release: 0, other: 0 } },
     });
     expect(await getQueue()).toEqual([]);
     expect(await env.dispatch_kv.get(CURTAILMENT_THROUGH_KEY)).toBe("2026-12-18");
@@ -144,6 +145,32 @@ describe("syncCurtailment", () => {
 
     expect((await readCurtailmentDay("2026-12-17"))?.data).toEqual([["2026-12-17T00:00:00", 0]]);
     expect(await getQueue()).toEqual([]);
+  });
+
+  it("calculates a day again once the market system's potentials have been saved for it", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-19T00:00:00Z") });
+    await storeDay("2026-12-17");
+    await storeDay("2026-12-18");
+    await env.dispatch_kv.put(CURTAILMENT_THROUGH_KEY, "2026-12-16");
+    await syncedThrough("2026-12-18", "2026-12-18");
+    await syncCurtailment();
+
+    vi.setSystemTime(Date.parse("2026-12-19T01:00:00Z"));
+    await savePotentials("2026-12-17", { "2026-12-17T00:00:00": { [KWD]: 12 } });
+    // its offers haven't been synced yet
+    await savePotentials("2026-12-19", { "2026-12-19T00:00:00": { [KWD]: 12 } });
+    await syncCurtailment();
+
+    // 12MW rather than its forecast of 20MW
+    expect((await readCurtailmentDay("2026-12-17"))?.data).toEqual([["2026-12-17T00:00:00", 7]]);
+    expect((await readCurtailmentDay("2026-12-18"))?.data).toEqual([["2026-12-18T00:00:00", 15]]);
+    expect(await readCurtailmentDay("2026-12-19")).toBeNull();
+
+    // only once
+    const put = vi.spyOn(env.dispatch, "put");
+    vi.setSystemTime(Date.parse("2026-12-19T02:00:00Z"));
+    await syncCurtailment();
+    expect(put).not.toHaveBeenCalled();
   });
 
   it("does nothing before the dispatch, offers and FOGP have been synced", async () => {

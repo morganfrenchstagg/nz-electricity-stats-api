@@ -235,6 +235,7 @@ describe("documented responses", () => {
           },
           { "1": { "GOR0331 KWD0": [{ tranche: 1, megawatts: 43, price: 2.87 }] } },
           { "1": { "GOR0331 KWD0": 20 } },
+          null,
         ),
       ]);
     });

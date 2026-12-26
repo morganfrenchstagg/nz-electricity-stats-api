@@ -11,9 +11,11 @@ import {
   CURTAILMENT_START,
   CURTAILMENT_THROUGH_KEY,
   getCurtailmentThrough,
+  getCurtailmentWriteTimes,
   saveCurtailmentDays,
 } from "../stores/curtailment";
 import { getDispatchedThrough, readEmiDailyFile } from "../stores/dispatchDays";
+import { getPotentialsWriteTimes, readPotentials } from "../stores/potentials";
 import { FOGP_BACKFILLED_THROUGH_KEY } from "./backfillFogp";
 
 // days whose dispatch EMI republished, to calculate again once the checkpoint has passed them
@@ -47,7 +49,7 @@ export async function queueCurtailmentRecalculation(dates: string[]) {
 /**
  * Calculates each day's curtailment (see calculateCurtailment), once it has its EMI daily file with what each unit was
  * dispatched to (see backfillDispatched), its offers and its FOGP (see backfillFogp), and again for the days whose
- * dispatch EMI republished.
+ * dispatch EMI republished, or whose potentials (see syncPotentials) have been saved since.
  */
 export async function syncCurtailment() {
   console.log("Syncing curtailment");
@@ -72,7 +74,12 @@ export async function syncCurtailment() {
     toIsoDate(offersThrough),
     toIsoDate(fogpThrough),
   ].sort()[0]!;
-  const recalculations = queued.filter((date) => checkpoint && date <= checkpoint);
+  const recalculations = [
+    ...new Set([
+      ...queued.filter((date) => checkpoint && date <= checkpoint),
+      ...(await getDatesWithNewPotentials()),
+    ]),
+  ];
   const newDates = daysBetween(
     checkpoint ? addDays(checkpoint, 1) : CURTAILMENT_START,
     readyThrough,
@@ -119,10 +126,11 @@ export async function syncCurtailment() {
 // null when the day is missing its dispatch, offers or forecasts, e.g. EMI didn't publish one of them
 async function calculateDay(date: string): Promise<CurtailmentDay | null> {
   const key = date.replace(/-/g, "");
-  const [intervals, offers, fogp] = await Promise.all([
+  const [intervals, offers, fogp, potentials] = await Promise.all([
     readEmiDailyFile(date),
     env.offers.get("offers-" + key),
     env.offers.get("fogp-" + key),
+    readPotentials(date),
   ]);
   if (!intervals || !offers || !fogp) {
     console.log(
@@ -136,7 +144,21 @@ async function calculateDay(date: string): Promise<CurtailmentDay | null> {
     intervals,
     await offers.json<DayOffers>(),
     await fogp.json<DayFogp>(),
+    potentials,
   );
+}
+
+// the days calculated before what the market system took units' potential to be was saved for them (see syncPotentials),
+// latest first
+async function getDatesWithNewPotentials(): Promise<string[]> {
+  const [potentialTimes, calculatedTimes] = await Promise.all([
+    getPotentialsWriteTimes(),
+    getCurtailmentWriteTimes(),
+  ]);
+  return [...calculatedTimes]
+    .filter(([date, calculatedAt]) => calculatedAt < (potentialTimes.get(date) ?? 0))
+    .map(([date]) => date)
+    .reverse();
 }
 
 async function getDatesToRecalculate(): Promise<string[]> {
