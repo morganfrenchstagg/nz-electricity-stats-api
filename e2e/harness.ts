@@ -12,7 +12,7 @@ export const SECRETS = {
 export const CRON = {
   dispatch: "*/2 * * * *",
   dailyDispatch: "02 * * * *",
-  potentials: "10 * * * *",
+  potentials: "10,25,40,55 * * * *",
   fogpBackfill: "25 * * * *",
   dispatchedBackfill: "35 * * * *",
   offers: "45 * * * *",
