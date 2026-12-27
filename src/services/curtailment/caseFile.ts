@@ -1,8 +1,8 @@
 /**
  * Reads what the market system took each intermittent unit's potential to be from EMI's RTD case files: a zip for each
  * time RTD was run (e.g. MSS_191012026121945088_0X.ZIP), with everything that went into it and came out. Each is about
- * 260KB and there are ~290 a day, so only the one file in it that's needed is downloaded (~15KB): its .PERIOD file, with
- * each unit's IGPOTENTIALMW.
+ * 260KB and there are ~290 a day, so only the end of it is downloaded, which has the one file that's needed (~15KB): its
+ * .PERIOD file, with each unit's IGPOTENTIALMW.
  */
 
 // each intermittent unit's potential (MW) in each interval, by the interval's NZ time (e.g. 2026-12-20T08:45:00)

@@ -11,7 +11,8 @@ import { EMI_DATASETS_LISTING_URL, emiBlobListing } from "../testing/fixtures";
 const TUR = "LTN2201 TUR0";
 const FOLDER = "Datasets/Wholesale/DispatchAndPricing/CaseFiles/RTD/2026/";
 
-type CaseFile = { interval: string; potential: number } | "broken" | "unavailable";
+// filler is how much (in bytes, roughly) is after what's needed from it
+type CaseFile = { interval: string; potential: number; filler?: number } | "broken" | "unavailable";
 
 // EMI's case files, by their folder and name (e.g. 20261220/MSS_1), which only answers requests for part of one
 async function mockCaseFiles(files: Record<string, CaseFile>, lastModified?: string) {
@@ -25,6 +26,7 @@ async function mockCaseFiles(files: Record<string, CaseFile>, lastModified?: str
           : await zip({
               "MSS.SPDSOLVED": "solved",
               "MSS.PERIOD": periodFile(file.interval, { [TUR]: file.potential }),
+              "MSS.TRADERSOLVED": incompressible(file.filler ?? 0),
             });
     blobs.set(`${FOLDER}${path}_0X.ZIP`, contents);
   }
@@ -46,6 +48,10 @@ async function mockCaseFiles(files: Record<string, CaseFile>, lastModified?: str
         : new Response("", { status: 503 });
     },
   });
+}
+
+function incompressible(length: number): string {
+  return Array.from({ length }, () => String.fromCharCode(Math.random() * 128)).join("");
 }
 
 const downloadsOf = (requests: Request[]) =>
@@ -77,6 +83,24 @@ describe("syncPotentials", () => {
     });
     expect(await readPotentials("2023-07-31")).toBeNull();
     expect(downloadsOf(requests)[0]!.url).toContain("20261221");
+  });
+
+  it("downloads the end of a case file, and more of it only when what's needed is before that", async () => {
+    await saveEmiDailyFile("2026-12-20", {});
+    const requests = await mockCaseFiles({
+      "20261220/MSS_1": { interval: "20-DEC-2026 08:45", potential: 178.8, filler: 60_000 },
+      "20261220/MSS_2": { interval: "20-DEC-2026 08:50", potential: 178.9, filler: 120_000 },
+    });
+
+    await syncPotentials();
+
+    expect(await readPotentials("2026-12-20")).toEqual({
+      "2026-12-20T08:45:00": { [TUR]: 178.8 },
+      "2026-12-20T08:50:00": { [TUR]: 178.9 },
+    });
+    const downloads = downloadsOf(requests).map((request) => request.url);
+    expect(downloads.filter((url) => url.includes("MSS_1"))).toHaveLength(1);
+    expect(downloads.filter((url) => url.includes("MSS_2"))).toHaveLength(2);
   });
 
   it("uses an interval's last run, and leaves out the next day's runs in the day's folder", async () => {

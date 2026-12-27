@@ -12,20 +12,21 @@ import { getPotentialsWriteTimes, savePotentials } from "../stores/potentials";
 
 const FOLDER = "Datasets/Wholesale/DispatchAndPricing/CaseFiles/RTD/";
 
-// a day is ~290 case files, with 2 requests each. a Worker can only have 6 requests waiting at once
+// a day is ~290 case files, with a request each. a Worker can only have 6 requests waiting at once
 const MAX_CONCURRENT_DOWNLOADS = 6;
 
-// a day takes ~15 seconds, so a run stops starting new ones after 10 minutes, before the 15 minute limit for cron
-// triggers. it's also at most this many days, to stay within the subrequests limit in wrangler.json. the backfill is
-// ~1,250 days, so it takes ~2 days of hourly runs
+// a run stops starting new days after 10 minutes, as a day can take a minute or two, and it has to finish before the next
+// run (see worker.ts) and the 15 minute limit for cron triggers. it's also at most this many days, to stay within the
+// subrequests limit in wrangler.json
 const TIME_BUDGET_MS = 10 * 60 * 1000;
 const MAX_DAYS_PER_RUN = 40;
 
 // EMI uploads a day's case files together, so while the latest is newer than this it may not have finished
 const UPLOAD_SETTLED_MS = 30 * 60 * 1000;
 
-// enough of the end of a case file to have its directory (~2KB)
-const DIRECTORY_BYTES = 8 * 1024;
+// enough of the end of a case file to have both its directory and its .PERIOD file, which starts ~70KB from the end, so
+// each only takes one request
+const END_BYTES = 80 * 1024;
 
 /**
  * Saves what the market system took each intermittent unit's potential to be on each day with an EMI daily file, from
@@ -112,11 +113,14 @@ async function downloadPotentials(date: string): Promise<DayPotentials | null> {
 
 // null for a case file that isn't as expected, which leaves its interval to be estimated. a failed request throws
 async function downloadRun({ url, name, size }: EmiBlob): Promise<DayPotentials | null> {
-  const endOffset = Math.max(0, size - DIRECTORY_BYTES);
+  const endOffset = Math.max(0, size - END_BYTES);
   const end = await downloadRange(url, endOffset, size);
   try {
     const { offset, length, compressedSize } = findPeriodFile(end, endOffset);
-    const entry = await downloadRange(url, offset, Math.min(offset + length, size));
+    const entry =
+      offset >= endOffset
+        ? end.subarray(offset - endOffset, offset - endOffset + length)
+        : await downloadRange(url, offset, Math.min(offset + length, size));
     return parsePeriodFile(await unzipEntry(entry, compressedSize));
   } catch (error) {
     if (error instanceof DownloadError) {

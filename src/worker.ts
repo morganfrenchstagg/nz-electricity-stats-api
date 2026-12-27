@@ -54,8 +54,9 @@ async function scheduled(controller: ScheduledController) {
       await backfillDispatched();
       break;
     // after the daily dispatch sync (at 02), as the days it stored need their potentials, and before the curtailment sync
-    // (at 55), which calculates the days it saves again
-    case "10 * * * *":
+    // (at 55), which calculates the days it saves again. the other runs are for the backfill, and each stops before the next
+    // one (see syncPotentials). once it's done, only the one at 10 is needed
+    case "10,25,40,55 * * * *":
       await syncPotentials();
       break;
     // after the offers sync (at 45), as a day's curtailment needs its offers as well as its dispatch

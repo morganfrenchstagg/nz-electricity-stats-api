@@ -148,7 +148,7 @@ What a unit could have generated is what the market system itself took it to be,
 
 It's still a forecast: tested on intervals that weren't curtailed, it's about 15% out in any one interval, but only about 2% high overall, so it's much closer over a day or more.
 
-The potentials sync reads each day's case files once its dispatch is synced, latest day first, and saves what they give each unit (`potential-YYYYMMDD` in R2). A day has ~290 case files of ~260KB, so it only downloads the ~15KB it needs from each. The curtailment sync then calculates the day again. Until then, and for any interval without a case file, curtailment is estimated: a unit's FOGP is what it could have generated, and it's curtailed when it's dispatched under what it offered and
+The potentials sync reads each day's case files once its dispatch is synced, latest day first, and saves what they give each unit (`potential-YYYYMMDD` in R2). A day has ~290 case files of ~260KB, so it only downloads the last 80KB of each, which has the file it needs. The curtailment sync then calculates the day again. Until then, and for any interval without a case file, curtailment is estimated: a unit's FOGP is what it could have generated, and it's curtailed when it's dispatched under what it offered and
 
 - its offers are why, as above
 - it's dispatched over what it's generating (release)
